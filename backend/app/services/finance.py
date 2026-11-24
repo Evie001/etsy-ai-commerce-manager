@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..core.errors import AppError, ExternalError
@@ -90,10 +90,19 @@ class FeeLine(BaseModel):
 
 
 def active_rules(db: Session, country: str, on: date) -> dict[str, FeeRule]:
-    rows = db.scalars(select(FeeRule).where(
-        FeeRule.enabled, FeeRule.country == country, FeeRule.effective_from <= on,
-        or_(FeeRule.effective_to.is_(None), FeeRule.effective_to >= on)).order_by(FeeRule.effective_from))
-    return {r.code: r for r in rows}  # latest effective row per code wins
+    """Version in force on the date. Before the first recorded version, the earliest one is assumed: a fee that is
+    merely undocumented for an old date must never be treated as zero."""
+    out: dict[str, FeeRule] = {}
+    first: dict[str, FeeRule] = {}
+    for r in db.scalars(select(FeeRule).where(FeeRule.country == country).order_by(FeeRule.effective_from,
+                                                                                   FeeRule.created_at)):
+        first.setdefault(r.code, r)
+        if r.effective_from <= on and (r.effective_to is None or r.effective_to >= on):
+            out[r.code] = r
+    for code, r in first.items():
+        if code not in out and on < r.effective_from:
+            out[code] = r
+    return {c: r for c, r in out.items() if r.enabled}
 
 
 class Economics(BaseModel):
@@ -346,10 +355,23 @@ def cash_flow(db: Session, env: str, days: int = 30) -> dict[str, Any]:
     flows: dict[date, dict[str, Decimal]] = defaultdict(lambda: defaultdict(lambda: D0))
     for p in outstanding_payouts(db, env):
         flows[p["due"].date()]["payouts"] += p["amount"]
-    pending = db.execute(select(Fulfillment.cost, Fulfillment.currency).join(Order, Order.id == Fulfillment.order_id)
-                         .where(Order.environment == env, Fulfillment.status.in_(("prepared", "approved")),
-                                Fulfillment.cost.is_not(None))).all()
-    for cost, cur in pending:
+    dep = active_rules(db, g.seller_country, today).get("deposit")
+    if dep and dep.threshold_amount:  # small deposits are charged a flat fee
+        for f in flows.values():
+            if f["payouts"] > 0 and convert(db, f["payouts"], g.reporting_currency,
+                                            dep.fixed_currency) < dep.threshold_amount:
+                f["deposit_fee"] -= convert(db, dep.fixed_amount, dep.fixed_currency, g.reporting_currency)
+    # Every open order must be paid for before its payout arrives, whether or not it has been prepared yet.
+    for o, f in db.execute(select(Order, Fulfillment).join(Fulfillment, Fulfillment.order_id == Order.id, isouter=True)
+                           .where(Order.environment == env,
+                                  Order.status.in_(("new", "ready", "needs_attention")))).all():
+        if f is not None and f.status not in ("prepared", "failed", "cancelled"):
+            continue  # already committed: part of open exposure
+        if f is not None and f.cost is not None:
+            cost, cur = f.cost, f.currency
+        else:
+            cost = Decimal(o.profit.get("production_cost", "0")) + Decimal(o.profit.get("shipping_cost", "0"))
+            cur = o.currency
         flows[today]["supplier_pending"] -= convert(db, cost, cur, g.reporting_currency)
     # Run-rate from the last 30 days: a projection, labelled as such.
     past = pnl(db, env, now - timedelta(days=30), now)
@@ -366,7 +388,7 @@ def cash_flow(db: Session, env: str, days: int = 30) -> dict[str, Any]:
         if bal < low:
             low, low_day = bal, d
         series.append({"date": d.isoformat(), "balance": q(bal), "known_in": q(f.get("payouts", D0)),
-                       "known_out": q(-f.get("supplier_pending", D0)), "projected_in": q(proj_in),
+                       "known_out": q(-f.get("supplier_pending", D0) - f.get("deposit_fee", D0)), "projected_in": q(proj_in),
                        "projected_out": q(proj_out)})
     return {
         "currency": g.reporting_currency, "series": series, "opening_balance": q(g.working_capital),
@@ -374,6 +396,7 @@ def cash_flow(db: Session, env: str, days: int = 30) -> dict[str, Any]:
         "available_capital": q(available_capital(db, env)),
         "outstanding_payouts": q(sum((p["amount"] for p in outstanding_payouts(db, env)), D0)),
         "nature": "simulated" if env == "simulation" else "estimated",
-        "assumptions": [f"Payouts arrive {g.payout_delay_days} days after the order",
+        "assumptions": ["Open orders are paid for today; small deposits carry the recorded deposit fee",
+                        f"Payouts arrive {g.payout_delay_days} days after the order",
                         "Daily projections repeat the last 30 days' average",
                         "Opening balance is the working capital you entered in Settings"]}

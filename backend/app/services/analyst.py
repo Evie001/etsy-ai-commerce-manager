@@ -87,7 +87,8 @@ def dashboard(db: Session, env: str, start: datetime, end: datetime) -> dict[str
             "listings": count(select(Product.id).where(Product.environment == env, Product.stage == "approval"))},
         "pending_orders": count(select(Order.id).where(Order.environment == env, Order.status.in_(
             ("new", "ready", "needs_attention")))),
-        "best": sold[:5], "worst": sorted((sold or live), key=lambda x: (x["profit"], x["units"]))[:5],
+        "best": sold[:5], "worst": [x for x in sorted((sold or live), key=lambda x: (x["profit"], x["units"]))
+                  if len(sold) > 5 or x["profit"] < 0 or x["id"] not in {b["id"] for b in sold[:5]}][:5],
         "series": finance.daily_series(db, env, start, end),
         "cash": {k: flow[k] for k in ("available_capital", "outstanding_payouts", "lowest_balance", "lowest_on", "shortfall", "nature")},
         "recommendations": [jsonable_encoder(rec_dict(r)) for r in db.scalars(select(Recommendation).where(

@@ -105,6 +105,15 @@ def test_low_margin_fails_gate(db, fx):
     assert [f["status"] for f in o.filters if f["name"] == "Minimum profitability"] == ["fail"]
 
 
+def test_derived_price_cannot_satisfy_its_own_gate(db, fx):
+    o = opp(db, inputs={"production_cost": "6", "shipping_cost": "5"})
+    assert o.inputs["price_circular"] and o.economics["margin_percent"] and not o.eligible
+    assert next(c for c in o.scoring["components"] if c["key"] == "margin")["value"] is None
+    research.add_manual(db, "teacher mug", "price_median", D(26), source_detail="test", nature="observed", confidence="high")
+    opportunities.evaluate(db, o)
+    assert "price_circular" not in o.inputs and D(o.inputs["price"]) == 26 and o.eligible
+
+
 def test_approval_creates_one_product(db, fx):
     o = opp(db, inputs={"price": "30", "production_cost": "6", "shipping_cost": "5"})
     p = opportunities.decide(db, o, "approved", "me")
@@ -151,3 +160,17 @@ def test_policy_rules():
     assert "prompt_bundle" in codes("100 Midjourney prompts")
     assert "dropship_finished_goods" in codes("finished mug", business_model="craft_supply")
     assert not codes("Floral wall art print")
+
+
+def test_fee_lines_survive_saving_and_edits_keep_supplier_provenance(client, fx):
+    from .test_workflow import ok
+    ok(client.put("/api/suppliers/offer", json={"provider": "printify", "product_type": "mug", "title": "Mug",
+                                                "production_cost": 6, "shipping_cost": 5, "in_stock": True}))
+    body = {"name": "Teacher mug", "product_type": "mug", "keywords": ["teacher mug"], "price": 25}
+    o = ok(client.post("/api/opportunities", json=body))
+    o = next(x for x in ok(client.get("/api/opportunities")) if x["id"] == o["id"])  # as stored, not as returned
+    assert len(o["economics"]["fees"]) == 4 and o["inputs"]["cost_source"] == "supplier"
+    o = ok(client.put(f"/api/opportunities/{o['id']}", json={**body, "name": "Mug v2", "production_cost": 6, "shipping_cost": 5}))
+    assert o["inputs"]["cost_source"] == "supplier" and "printify" in o["inputs"]["cost_detail"]
+    o = ok(client.put(f"/api/opportunities/{o['id']}", json={**body, "production_cost": 7, "shipping_cost": 5}))
+    assert o["inputs"]["cost_source"] == "manual"

@@ -1,0 +1,116 @@
+# Local:       docker compose up -d --build        then open http://localhost:3000
+# Production:  docker compose --profile production up -d --build   (see docs/DEPLOYMENT.md)
+x-backend-env: &backend-env
+  ACM_ENVIRONMENT: ${ACM_ENVIRONMENT:-development}
+  ACM_SECRET_KEY: ${ACM_SECRET_KEY:-dev-only-insecure-secret-change-me}
+  ACM_ENCRYPTION_KEY: ${ACM_ENCRYPTION_KEY:-}
+  ACM_DATABASE_URL: postgresql+psycopg://acm:${POSTGRES_PASSWORD:-change-me}@db:5432/acm
+  ACM_REDIS_URL: redis://redis:6379/0
+  ACM_JOB_BACKEND: celery
+  ACM_RUN_SCHEDULER: "false" # beat does this
+  ACM_ALLOW_LIVE_ACTIONS: ${ACM_ALLOW_LIVE_ACTIONS:-false}
+  ACM_COOKIE_SECURE: ${ACM_COOKIE_SECURE:-false}
+  ACM_SESSION_HOURS: ${ACM_SESSION_HOURS:-12}
+  ACM_MAX_UPLOAD_MB: ${ACM_MAX_UPLOAD_MB:-40}
+  ACM_STORAGE_BACKEND: ${ACM_STORAGE_BACKEND:-local}
+  ACM_STORAGE_PATH: /data/storage
+  ACM_S3_BUCKET: ${ACM_S3_BUCKET:-}
+  ACM_S3_ENDPOINT_URL: ${ACM_S3_ENDPOINT_URL:-}
+  ACM_S3_REGION: ${ACM_S3_REGION:-us-east-1}
+  ACM_S3_ACCESS_KEY: ${ACM_S3_ACCESS_KEY:-}
+  ACM_S3_SECRET_KEY: ${ACM_S3_SECRET_KEY:-}
+  ACM_OLLAMA_BASE_URL: ${DOCKER_OLLAMA_URL:-http://host.docker.internal:11434}
+
+x-backend: &backend
+  build: ./backend
+  image: etsy-acm-backend
+  environment: *backend-env
+  volumes: ["storage:/data/storage"]
+  extra_hosts: ["host.docker.internal:host-gateway"]
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: acm
+      POSTGRES_DB: acm
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+    volumes: ["pgdata:/var/lib/postgresql"] # PostgreSQL 18 images keep data one level higher than before
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U acm -d acm"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"] # job state lives in PostgreSQL
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+  migrate:
+    <<: *backend
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    depends_on:
+      db: { condition: service_healthy }
+
+  api:
+    <<: *backend
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 10s
+      retries: 12
+
+  worker:
+    <<: *backend
+    command: ["celery", "-A", "app.worker", "worker", "--concurrency", "2", "--loglevel", "INFO"]
+    depends_on:
+      api: { condition: service_healthy }
+
+  beat:
+    <<: *backend
+    command: ["celery", "-A", "app.worker", "beat", "--schedule", "/tmp/beat", "--loglevel", "INFO"]
+    depends_on:
+      api: { condition: service_healthy }
+
+  web:
+    build:
+      context: ./frontend
+      args: { API_URL: "http://api:8000" }
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on:
+      api: { condition: service_healthy }
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+
+  backup:
+    image: postgres:18-alpine
+    environment: { PGPASSWORD: "${POSTGRES_PASSWORD:-change-me}" }
+    volumes: ["./backups:/backups", "./scripts/backup.sh:/backup.sh:ro"]
+    entrypoint: ["sh", "/backup.sh"]
+    depends_on:
+      db: { condition: service_healthy }
+    restart: unless-stopped
+
+  caddy:
+    profiles: [production]
+    image: caddy:2-alpine
+    command: ["caddy", "reverse-proxy", "--from", "${PUBLIC_HOST:-localhost}", "--to", "web:3000"]
+    ports: ["80:80", "443:443"]
+    volumes: ["caddy:/data"]
+    depends_on: [web]
+    restart: unless-stopped
+
+volumes: { pgdata: {}, storage: {}, caddy: {} }

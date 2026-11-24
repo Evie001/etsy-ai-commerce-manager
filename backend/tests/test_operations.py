@@ -585,3 +585,16 @@ def test_stale_running_jobs_are_not_rerun(db):
     assert jobs.recover_stale(db) == 1
     db.refresh(j)
     assert j.status == "failed" and "Review before" in j.message
+
+
+def test_buyer_data_is_erased_after_retention_but_money_remains(db, live_order):
+    o = live_order
+    o.ordered_at = utcnow() - timedelta(days=200)
+    db.commit()
+    assert orders.purge_personal_data(db) == 0 and o.buyer  # still open: the address is needed
+    o.status = "delivered"
+    db.commit()
+    assert orders.purge_personal_data(db) == 1
+    db.refresh(o)
+    assert o.buyer == "" and o.buyer_message == "" and o.total == 32 and o.profit["contribution_profit"]
+    assert db.query(LedgerEntry).count() > 0 and orders.purge_personal_data(db) == 0

@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from ..core.config import get_config
+from ..core.config import DEV_SECRET, get_config
 from ..core.errors import AppError, NotFound
 from ..core.logging import redact
 from ..core.security import decrypt_json, encrypt_json
@@ -52,6 +52,10 @@ def set_credential(db: Session, provider: str, values: dict[str, str]) -> Creden
     unknown = set(values) - set(fields)
     if unknown:
         raise AppError("unknown_field", f"Unexpected fields: {', '.join(sorted(unknown))}")
+    cfg = get_config()
+    if cfg.environment != "test" and not cfg.encryption_key and cfg.secret_key == DEV_SECRET:
+        raise AppError("insecure_key", "Set ACM_SECRET_KEY and ACM_ENCRYPTION_KEY in .env before storing credentials. "
+                       "The default key is public.", status=409)
     clean = {k: v.strip() for k, v in values.items() if v and v.strip()}
     missing = [f for f in fields if f not in clean and f not in OPTIONAL_FIELDS]
     if missing:

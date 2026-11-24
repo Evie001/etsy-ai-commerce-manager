@@ -45,7 +45,11 @@ def test_mvp_end_to_end(client, db, fx, simulated_ai):
     opps = ok(client.get("/api/opportunities"))
     assert opps and all(o["origin"] == "ai" and o["inputs"]["simulated"] for o in opps)
     o = next(x for x in opps if x["product_type"] == "tshirt")
-    assert o["economics"]["fees_total"] and o["eligible"], o["filters"]
+    # No market price was imported, so the derived price must not satisfy the profitability gate.
+    assert o["economics"]["fees_total"] and not o["eligible"]
+    assert client.post(f"/api/opportunities/{o['id']}/decide?status=approved").status_code == 409
+    o = ok(client.put(f"/api/opportunities/{o['id']}", json={"name": o["name"], "product_type": "tshirt", "keywords": o["keywords"], "price": 29}))
+    assert o["eligible"], o["filters"]
 
     # approve → product
     p = ok(client.post(f"/api/opportunities/{o['id']}/decide?status=approved"))["product"]

@@ -27,6 +27,7 @@ from ..models import (
     Observation,
     PromptVersion,
     Shop,
+    SupplierItem,
     User,
     utcnow,
 )
@@ -370,7 +371,7 @@ def setup_checklist(db: Db, user: Viewer):
         {"key": "capital", "label": "Enter your working capital", "done": g.working_capital > 0, "link": "/settings?tab=general", "note": ""},
         {"key": "research", "label": "Import market research", "done": bool(db.scalar(select(Observation.id).limit(1))),
          "link": "/research", "note": ""},
-        {"key": "supplier", "label": "Add supplier prices", "done": any(get_credential(db, p) for p in REGISTRY) or False,
+        {"key": "supplier", "label": "Add supplier prices", "done": bool(db.scalar(select(SupplierItem.id).limit(1))),
          "link": "/suppliers", "note": "Not needed for digital products."},
         {"key": "etsy", "label": "Connect your Etsy shop", "done": bool(db.scalar(select(Shop.id).where(Shop.environment == "live").limit(1))),
          "link": "/settings?tab=etsy", "note": "Only needed for the live workspace."}], "fx_pairs": len(pairs)}

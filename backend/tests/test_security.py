@@ -194,3 +194,14 @@ def test_unexpected_errors_do_not_leak(client, monkeypatch):
 def test_sql_metacharacters_are_literals(client):
     assert client.get("/api/audit", params={"q": "'; drop table users; --%_"}).status_code == 200
     assert client.get("/api/auth/me").status_code == 200
+
+
+def test_default_key_cannot_protect_real_credentials(client):
+    from app.core.config import get_config
+    cfg = get_config()
+    cfg.environment = "development"
+    try:
+        r = client.put("/api/credentials/openai", json={"api_key": "sk-abcdefghijkl"})
+    finally:
+        cfg.environment = "test"
+    assert r.status_code == 409 and r.json()["error"]["code"] == "insecure_key"

@@ -188,10 +188,12 @@ def _apply(o: Opportunity, b: OppIn) -> None:
     o.audience, o.concept, o.differentiation, o.risks = b.audience, b.concept, b.differentiation, b.risks
     o.keywords = [research.norm_kw(k) for k in b.keywords if k.strip()]
     i = dict(o.inputs or {})
-    if b.price is not None and str(b.price) != str(i.get("price")):
+    if b.price is not None and (b.price != Decimal(i.get("price") or -1) or i.get("price_auto")):
         i |= {"price": str(b.price), "price_source": "Entered by you", "price_nature": "estimated", "price_auto": False}
+        i.pop("price_circular", None)
     if b.production_cost is not None and b.shipping_cost is not None and (
-            i.get("cost_source") != "supplier" or str(b.production_cost) != str(i.get("production_cost"))):
+            i.get("cost_source") != "supplier" or b.production_cost != Decimal(i.get("production_cost") or -1)
+            or b.shipping_cost != Decimal(i.get("shipping_cost") or -1)):
         i |= {"production_cost": str(b.production_cost), "shipping_cost": str(b.shipping_cost), "cost_source": "manual",
               "cost_nature": "estimated", "cost_detail": b.cost_detail or "Entered by you"}
     if b.shipping_charged is not None:
@@ -212,7 +214,7 @@ def list_opps(db: Db, user: Viewer, status: str = "", model: str = "", eligible:
         st = st.where(Opportunity.eligible == eligible)
     if q:
         st = st.where(Opportunity.name.icontains(q, autoescape=True))
-    return [row(o) for o in db.scalars(st.order_by(Opportunity.eligible.desc(), Opportunity.score.desc()).limit(200))]
+    return [row(o, type_label=get_type(o.product_type).label) for o in db.scalars(st.order_by(Opportunity.eligible.desc(), Opportunity.score.desc()).limit(200))]
 
 
 @api.post("/opportunities")

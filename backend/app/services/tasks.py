@@ -170,7 +170,7 @@ def _tracking(ctx: JobContext):
             ctx.db.rollback()
             errs.append({"order": oid, "error": e.message})
     late = len(orders.detect_delays(ctx.db, env))
-    return {"checked": n, "late": late, "errors": errs}
+    return {"checked": n, "late": late, "errors": errs, "purged": orders.purge_personal_data(ctx.db)}
 
 
 @handler("analyst.run")

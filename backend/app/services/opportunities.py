@@ -21,6 +21,7 @@ from .platform import audit
 
 D = Decimal
 ROUND = D("0.01")
+GENERIC = {"gift", "gifts", "for", "the", "a", "and", "with", "custom", "personalized", "cute"}
 
 
 def _clamp(x: float) -> float:
@@ -95,7 +96,7 @@ def evaluate(db: Session, o: Opportunity) -> Opportunity:
     comps: list[Component] = []
     inputs = dict(o.inputs)
     if inputs.pop("price_auto", False):  # derived earlier: derive again from current data
-        for k in ("price", "price_source", "price_nature"):
+        for k in ("price", "price_source", "price_nature", "price_circular"):
             inputs.pop(k, None)
 
     # --- inputs & economics
@@ -126,13 +127,15 @@ def evaluate(db: Session, o: Opportunity) -> Opportunity:
         try:
             if not inputs.get("price") and (p := finance.price_for_margin(db, e, sc.target_margin_percent)):
                 inputs |= {"price": str(p), "price_nature": "estimated",
-                           "price_source": f"Price needed for a {sc.target_margin_percent}% margin (not a market price)", "price_auto": True}
+                           "price_source": f"Price needed for a {sc.target_margin_percent}% margin (not a market price)", "price_auto": True,
+                           "price_circular": True}
                 e = e.model_copy(update={"price": p})
             if e.price > 0:
-                o.economics = {k: (str(v) if isinstance(v, Decimal) else v) for k, v in finance.compute(db, e).items()
-                               if k != "fees"}
-                o.economics["fees"] = [{**f, **{k: str(v) for k, v in f.items() if isinstance(v, Decimal)}}
-                                       for f in finance.compute(db, e)["fees"]]
+                def plain(d: dict) -> dict:
+                    return {k: str(v) if isinstance(v, Decimal) else v for k, v in d.items()}
+                r = finance.compute(db, e)
+                # Assigned once, complete: later in-place changes to a JSON column would not be saved.
+                o.economics = plain({**r, "fees": [plain(f) for f in r["fees"]]})
         except AppError as err:
             econ_error = err.message
     o.inputs = inputs
@@ -162,8 +165,12 @@ def evaluate(db: Session, o: Opportunity) -> Opportunity:
             comp.confidence, [comp.id])
     else:
         add("competition", None, "No competition data for these keywords")
-    margin = D(o.economics["margin_percent"]) if o.economics else None
-    if margin is not None:
+    # A price solved from the target margin proves nothing about profitability, so it earns no score and opens no gate.
+    circular = bool(o.inputs.get("price_circular"))
+    margin = D(o.economics["margin_percent"]) if o.economics and not circular else None
+    if circular:
+        add("margin", None, "No market price and no price from you; the price shown is only what your target would require")
+    elif margin is not None:
         add("margin", _clamp(float(margin / sc.target_margin_percent * 100)),
             f"{margin}% contribution margin at {o.economics['currency']} {inputs.get('price')}",
             "estimated", "medium" if o.economics.get("cost_nature") == "actual" else "low")
@@ -220,7 +227,9 @@ def _filters(db: Session, o: Opportunity, pref: S.Preferences, margin: Decimal |
     gate("Etsy policy", "fail" if "block" in sev else "review" if sev else "pass",
          "; ".join(x.message for x in pol) or "No policy rule triggered")
     if margin is None:
-        gate("Minimum profitability", "fail", "Profitability cannot be calculated yet. Add cost data.")
+        gate("Minimum profitability", "fail",
+             "The only price available was derived from your target margin. Import a market price or enter your own."
+             if o.inputs.get("price_circular") else "Profitability cannot be calculated yet. Add cost data.")
     else:
         profit = D(o.economics["contribution_profit"])
         ok = margin >= pref.min_margin_percent and profit >= pref.min_profit
@@ -291,8 +300,13 @@ def generate(db: Session, count: int, *, niche: str = "", confirmed: bool = Fals
         if i.product_type not in TYPES:
             continue
         t = TYPES[i.product_type]
+        # Keep the idea tied to the evidence it cites, but only where the wording really overlaps: a model that cites
+        # an unrelated high-volume keyword must not inherit its score.
+        words = set(compliance.normalise(f"{i.name} {' '.join(i.keywords)}").split()) - GENERIC
+        cited = [db.get(Observation, ids[x]).keyword for x in i.evidence_ids if x in ids]
+        linked = [k for k in dict.fromkeys(cited) if len(set(k.split()) & words) >= min(2, len(k.split()))]
         o = Opportunity(environment=env, name=i.name, business_model=t.model, product_type=t.key, category=t.etsy_category,
-                        audience=i.audience, keywords=[research.norm_kw(k) for k in i.keywords], concept=i.concept,
+                        audience=i.audience, keywords=list(dict.fromkeys([*linked, *(research.norm_kw(k) for k in i.keywords)]))[:10], concept=i.concept,
                         differentiation=i.differentiation, risks=i.risks, origin="ai",
                         inputs={"differentiation_rating": i.differentiation_rating,
                                 "cited_evidence": [ids[x] for x in i.evidence_ids if x in ids],

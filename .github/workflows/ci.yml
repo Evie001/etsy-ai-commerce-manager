@@ -1,0 +1,74 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+env:
+  ACM_DATABASE_URL: postgresql+psycopg://acm:acm@localhost:5432/acm_test
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services: &pg
+      postgres:
+        image: postgres:18-alpine
+        env: { POSTGRES_USER: acm, POSTGRES_PASSWORD: acm, POSTGRES_DB: acm_test }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U acm" --health-interval 5s --health-retries 20
+    defaults: { run: { working-directory: backend } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with: { python-version: "3.12" }
+      - run: uv sync --frozen
+      - run: uv run ruff check app tests
+      - run: uv run alembic upgrade head
+      - run: uv run alembic check
+      - run: uv run pytest
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: frontend } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - run: npm ci
+      - run: npx next typegen
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run build
+      - run: npm audit --omit=dev --audit-level=high
+
+  e2e:
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    services: *pg
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - working-directory: backend
+        run: |
+          uv sync --frozen
+          uv run alembic upgrade head
+          ACM_RUN_SCHEDULER=false uv run uvicorn app.main:app --port 8000 --no-access-log &
+      - working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+          npm run start &
+          npx playwright install --with-deps chromium
+          timeout 60 sh -c 'until curl -sf http://localhost:3000/api/health; do sleep 1; done'
+          npx playwright test
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker compose up -d --build --wait --wait-timeout 300 api web worker beat
+      - run: curl -sf http://localhost:3000/api/health
+      - run: docker compose logs --tail 50
+        if: always()

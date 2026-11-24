@@ -127,3 +127,30 @@ def test_cash_flow_flags_shortfall(db, fx):
     g.working_capital = D(-5)
     S.save(db, g)
     assert finance.cash_flow(db, "live")["shortfall"] is True
+
+
+def test_orders_before_the_first_fee_version_still_pay_fees(db, fx):
+    """Regression: fee rules seeded as effective today silently made every earlier order fee-free."""
+    assert finance.compute(db, econ(), date(2025, 3, 1))["fees_total"] == finance.compute(db, econ())["fees_total"] > 0
+
+
+def test_disabling_a_version_does_not_revive_an_older_one(db, fx, client):
+    client.post("/api/finance/fees", json={"code": "transaction", "label": "Etsy fee", "percent": 6.5, "base": "item_and_shipping",
+                                           "effective_from": "2027-01-01", "enabled": False})
+    db.expire_all()
+    assert "transaction" not in finance.active_rules(db, "MA", date(2027, 2, 1))
+    assert "transaction" in finance.active_rules(db, "MA", date(2026, 12, 1))
+
+
+def test_cash_flow_counts_open_orders_and_deposit_fee(client, db, fx):
+    from .test_workflow import new_product, ok
+    new_product(client)
+    ok(client.put("/api/settings/general", json={"working_capital": 100, "payout_delay_days": 7}))
+    ok(client.post("/api/orders/simulate", json={"count": 1, "days": 1}))
+    o = ok(client.get("/api/orders"))[0]
+    db.expire_all()
+    cf = finance.cash_flow(db, "simulation", 14)
+    cost = D(o["profit"]["production_cost"]) + D(o["profit"]["shipping_cost"])
+    assert cf["series"][0]["known_out"] == cost and cf["series"][0]["balance"] == 100 - cost
+    paid = next(x for x in cf["series"] if x["known_in"] > 0)
+    assert paid["known_out"] == D(2)  # 20 MAD at the test rate; the deposit is below 1,000 MAD

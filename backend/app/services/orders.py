@@ -225,8 +225,9 @@ def compute_profit(db: Session, o: Order) -> dict:
     e = finance.Economics(currency=o.currency, price=net_item / units, quantity=units, shipping_charged=o.shipping_charged,
                           production_cost=prod / units, shipping_cost=ship, tax_collected=o.tax, cost_nature=nature)
     r = finance.compute(db, e, o.ordered_at.date())
-    o.profit = {k: (str(v) if isinstance(v, Decimal) else v) for k, v in r.items() if k not in ("fees", "break_even_price")}
-    o.profit |= {"fees": [{"code": x["code"], "label": x["label"], "amount": str(x["amount"])} for x in r["fees"]],
+    o.profit = {k: (str(v) if isinstance(v, Decimal) else v) for k, v in r.items()
+                if k not in ("fees", "break_even_price")} | {
+        "fees": [{"code": x["code"], "label": x["label"], "amount": str(x["amount"])} for x in r["fees"]],
                  "refunded": str(o.refunded), "contribution_after_refunds": str(r["contribution_profit"] - o.refunded),
                  "unknown_items": unknown, "nature": "estimated" if unknown or nature != "actual" else "actual"}
     return o.profit
@@ -425,6 +426,24 @@ def detect_delays(db: Session, env: str) -> list[Order]:
             notify(db, f"Order {o.external_id} is late", f"Should have shipped by {due:%d %b %Y}", "warning", "/orders",
                    f"late-{o.id}")
     return late
+
+
+def purge_personal_data(db: Session) -> int:
+    """Removes buyer names, addresses and messages from finished orders after the retention period."""
+    cutoff = utcnow() - timedelta(days=S.load(db, S.General).buyer_data_retention_days)
+    n = 0
+    for o in db.scalars(select(Order).where(Order.status.in_(("shipped", "delivered", "cancelled")), Order.ordered_at < cutoff,
+                                            (Order.buyer != "") | (Order.buyer_message != ""))):
+        o.buyer, o.buyer_message = "", ""
+        for i in o.items:
+            i.personalization = ""
+        for f in db.scalars(select(Fulfillment).where(Fulfillment.order_id == o.id)):
+            f.payload = ""
+        n += 1
+    if n:
+        audit(db, "order", "purge_personal_data", summary=f"{n} orders past the retention period")
+    db.commit()
+    return n
 
 
 # ---- simulation ----------------------------------------------------------------------------------

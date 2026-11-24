@@ -9,6 +9,9 @@ os.environ.setdefault("ACM_DATABASE_URL", "postgresql+psycopg://acm:acm_dev@127.
 assert "test" in os.environ["ACM_DATABASE_URL"].rsplit("/", 1)[1], "refusing to run tests against a non-test database"  # noqa: S101
 os.environ["ACM_STORAGE_PATH"] = tempfile.mkdtemp(prefix="acm-test-")
 os.environ["ACM_JOB_BACKEND"] = "inline"
+# A developer .env must not influence results (environment variables win over the file).
+os.environ["ACM_SECRET_KEY"] = "dev-only-insecure-secret-change-me"
+os.environ["ACM_ENCRYPTION_KEY"] = ""
 os.environ["ACM_ALLOW_LIVE_ACTIONS"] = "false"
 os.environ["ACM_RATE_LIMIT_PER_MINUTE"] = "100000"
 

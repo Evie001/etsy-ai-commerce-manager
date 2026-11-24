@@ -1,0 +1,28 @@
+# Roadmap and tasks
+
+- [x] **Phase 1 Foundation**: schema, auth and roles, settings, AI configuration, dashboard, Docker and native setup
+- [x] **Phase 2 Research**: imports with provenance, scoring, gates, profitability, approval
+- [x] **Phase 3 Creation**: design studio, typography, print checks, mockups, digital files, listings, compliance, export
+- [x] **Phase 4 Integrations**: Etsy OAuth, drafts, publishing; supplier adapters, comparison (not run with credentials)
+- [x] **Phase 5 Orders and finance**: sync, validation, fulfilment, tracking, ledger, cash flow
+- [x] **Phase 6 Marketing and analytics**: campaigns, calendar, recommendations, assistant
+- [x] **Phase 7 Automation and hardening**: scheduler, modes, limits, emergency stop, end-to-end tests, deployment docs
+
+## Needs you
+
+- [ ] Install Docker Desktop (if wanted) and run `docker compose up -d --build`
+- [ ] Add an AI key; generate one real image and compare its logged cost with the provider's bill
+- [ ] Register an Etsy developer app; connect; create one real draft and inspect it on Etsy
+- [ ] Connect Printify; create one unpublished product; check the variant map
+- [ ] Confirm the unverified fees and your payout schedule
+- [ ] Order one sample before publishing a product
+
+## Next engineering work
+
+- [ ] Multi-property variations and GPSR fields for EU sales
+- [ ] Supplier and Etsy webhooks instead of polling
+- [ ] Printful mockup generator; Gelato catalogue once documentation is verified
+- [ ] Batch APIs for bulk AI work
+- [ ] Larger protected-term sources; trademark database lookup
+- [ ] Nonce-based CSP; two-factor sign-in
+- [ ] Split very long one-line JSX in the larger page files

@@ -142,7 +142,7 @@ def compose_typography(t: ProductType, params: dict[str, Any]) -> bytes:
         d.rectangle((m, m, W - m, H - m), outline=c1, width=lw)
         d.rectangle((m + 3 * lw, m + 3 * lw, W - m - 3 * lw, H - m - 3 * lw), outline=c2, width=max(4, lw // 3))
         wrapped = _wrap(text, max(8, int(math.sqrt(len(text)) * 1.9 * W / H)))
-        f = _fit(d, wrapped, f1, W - 2 * m - 14 * lw, int(H * 0.5))
+        f = _fit(d, wrapped, f1, int((W - 2 * m) * 0.78), int(H * 0.5))
         d.multiline_text((cx, cy), wrapped, font=f, fill=c1, anchor="mm", align="center", spacing=f.size // 8)
         if sub:
             fs = _fit(d, sub, f2, int(W * 0.55), int(H * 0.05))
@@ -314,9 +314,10 @@ def illustrate(kind: str, art: bytes | None, product_color: str = "#ffffff", bac
     if kind in ("tshirt", "sweatshirt", "hoodie"):
         long = kind != "tshirt"
         body = [(640, 330), (820, 280), (880, 340), (1000, 370), (1120, 340), (1180, 280), (1360, 330)]
-        right = ([(1640, 620), (1720, 1420), (1560, 1440), (1430, 760)] if long else [(1690, 640), (1500, 800), (1410, 720)])
+        right = ([(1640, 620), (1740, 1420), (1580, 1440), (1480, 780)] if long else [(1720, 640), (1560, 800), (1470, 720)])
+        hem = 1660 if long else 1580
         left = [(S2 - x, y) for x, y in reversed(right)]
-        poly = [*body, *right, (1420, 1720), (580, 1720), *left]
+        poly = [*body, *right, (1480, hem), (520, hem), *left]
 
         def shape(d, fill):
             d.polygon(poly, fill=fill)
@@ -328,15 +329,15 @@ def illustrate(kind: str, art: bytes | None, product_color: str = "#ffffff", bac
         if kind == "hoodie":
             d.polygon([(800, 300), (1000, 180), (1200, 300), (1110, 400), (1000, 420), (890, 400)], fill=_shade(pc, 0.93),
                       outline=edge)
-            d.rounded_rectangle((760, 1360, 1240, 1600), 40, outline=edge, width=6)
-        box = (740, 520, 1260, 1300 if kind == "hoodie" else 1240)
+            d.rounded_rectangle((740, 1330, 1260, 1560), 40, outline=edge, width=6)
+        box = (700, 500, 1300, 1220)
     elif kind == "mug":
         def shape(d, fill):
             d.rounded_rectangle((560, 560, 1320, 1520), 60, fill=fill)
-            d.arc((1180, 760, 1640, 1320), 270, 90, fill=fill, width=90)
+            d.arc((1060, 760, 1580, 1320), 270, 90, fill=fill, width=80)
         _shadow(im, shape)
         d = ImageDraw.Draw(im)
-        d.arc((1180, 760, 1640, 1320), 270, 90, fill=_shade(pc, 0.9), width=90)
+        d.arc((1060, 760, 1580, 1320), 270, 90, fill=_shade(pc, 0.9), width=80)
         d.rounded_rectangle((560, 560, 1320, 1520), 60, fill=pc, outline=edge, width=5)
         d.ellipse((560, 510, 1320, 620), fill=_shade(pc, 0.8), outline=edge, width=5)
         box = (620, 760, 1260, 1380)

@@ -20,6 +20,7 @@ class General(BaseModel):
     working_capital: Decimal = Decimal("0")
     payout_delay_days: int = Field(7, ge=0, le=90)
     payout_reserve_percent: Decimal = Field(Decimal("0"), ge=0, le=100)
+    buyer_data_retention_days: int = Field(90, ge=14, le=730)
 
 
 class Scoring(BaseModel):
