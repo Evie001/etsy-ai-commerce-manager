@@ -1,0 +1,591 @@
+"""Database schema.
+
+Two conventions run through every table that can hold business numbers:
+  environment  'live' | 'simulation'               - the two worlds are never aggregated together
+  nature       'actual'/'observed' | 'estimated' | 'simulated'
+"""
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import CheckConstraint, ForeignKey, Index, Numeric, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .base import Row, utcnow
+
+Money = Numeric(14, 4)
+
+
+def env_check() -> CheckConstraint:
+    return CheckConstraint("environment in ('live','simulation')", name="environment")
+
+
+# ---- identity & platform -------------------------------------------------------------------------
+class User(Row):
+    __tablename__ = "users"
+    email: Mapped[str] = mapped_column(String(255), unique=True)
+    name: Mapped[str] = mapped_column(String(120), default="")
+    password_hash: Mapped[str] = mapped_column(String(255))
+    role: Mapped[str] = mapped_column(String(16), default="owner")  # owner | operator | viewer
+    is_active: Mapped[bool] = mapped_column(default=True)
+
+
+class AuthSession(Row):
+    __tablename__ = "auth_sessions"
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_digest: Mapped[str] = mapped_column(String(64), unique=True)
+    csrf_digest: Mapped[str] = mapped_column(String(64))
+    expires_at: Mapped[datetime]
+    user: Mapped[User] = relationship(lazy="joined")
+
+
+class Setting(Row):
+    __tablename__ = "settings"
+    key: Mapped[str] = mapped_column(String(64), unique=True)
+    value: Mapped[dict[str, Any]]
+
+
+class Credential(Row):
+    __tablename__ = "credentials"
+    provider: Mapped[str] = mapped_column(String(40), unique=True)
+    secret: Mapped[str] = mapped_column(Text)  # Fernet token
+    hint: Mapped[str] = mapped_column(String(40), default="")
+    status: Mapped[str] = mapped_column(String(20), default="untested")  # untested | ok | error
+    status_message: Mapped[str] = mapped_column(Text, default="")
+    last_tested_at: Mapped[datetime | None]
+
+
+class AuditLog(Row):
+    __tablename__ = "audit_logs"
+    actor: Mapped[str] = mapped_column(String(255), default="system")
+    category: Mapped[str] = mapped_column(String(40), index=True)
+    action: Mapped[str] = mapped_column(String(80), index=True)
+    entity_type: Mapped[str] = mapped_column(String(40), default="")
+    entity_id: Mapped[str] = mapped_column(String(64), default="", index=True)
+    summary: Mapped[str] = mapped_column(Text, default="")
+    details: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    outcome: Mapped[str] = mapped_column(String(16), default="ok")  # ok | blocked | error
+
+
+class Notification(Row):
+    __tablename__ = "notifications"
+    level: Mapped[str] = mapped_column(String(16), default="info")
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text, default="")
+    link: Mapped[str] = mapped_column(String(200), default="")
+    dedupe_key: Mapped[str | None] = mapped_column(String(120), unique=True)
+    read_at: Mapped[datetime | None]
+
+
+class Job(Row):
+    __tablename__ = "jobs"
+    kind: Mapped[str] = mapped_column(String(60), index=True)
+    status: Mapped[str] = mapped_column(String(16), default="queued", index=True)
+    progress: Mapped[int] = mapped_column(default=0)
+    message: Mapped[str] = mapped_column(Text, default="")
+    params: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    result: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    log: Mapped[list[Any]] = mapped_column(default=list)
+    entity_type: Mapped[str] = mapped_column(String(40), default="")
+    entity_id: Mapped[str] = mapped_column(String(32), default="", index=True)
+    trigger: Mapped[str] = mapped_column(String(16), default="manual")  # manual | schedule
+    dedupe_key: Mapped[str | None] = mapped_column(String(120), index=True)
+    started_at: Mapped[datetime | None]
+    finished_at: Mapped[datetime | None]
+
+
+class IdempotencyKey(Row):
+    """One row per external side effect. The unique constraint is the duplicate-operation guarantee."""
+    __tablename__ = "idempotency_keys"
+    key: Mapped[str] = mapped_column(String(160), unique=True)
+    action: Mapped[str] = mapped_column(String(60))
+    status: Mapped[str] = mapped_column(String(16), default="pending")  # pending | done | failed | unknown
+    response: Mapped[dict[str, Any]] = mapped_column(default=dict)
+
+
+# ---- AI ------------------------------------------------------------------------------------------
+class AiModel(Row):
+    __tablename__ = "ai_models"
+    __table_args__ = (UniqueConstraint("provider", "model"),)
+    provider: Mapped[str] = mapped_column(String(20))
+    model: Mapped[str] = mapped_column(String(80))
+    tier: Mapped[str] = mapped_column(String(16))  # light | standard | complex | image | local
+    input_per_mtok: Mapped[Decimal] = mapped_column(Money, default=0)
+    output_per_mtok: Mapped[Decimal] = mapped_column(Money, default=0)
+    per_image: Mapped[Decimal | None] = mapped_column(Money)  # planning estimate for image models
+    enabled: Mapped[bool] = mapped_column(default=True)
+    price_source: Mapped[str] = mapped_column(Text, default="")
+    price_verified_on: Mapped[date | None]
+
+
+class AiCall(Row):
+    __tablename__ = "ai_calls"
+    agent: Mapped[str] = mapped_column(String(40), index=True)
+    task: Mapped[str] = mapped_column(String(60))
+    provider: Mapped[str] = mapped_column(String(20))
+    model: Mapped[str] = mapped_column(String(80))
+    prompt_key: Mapped[str] = mapped_column(String(60), default="")
+    prompt_version: Mapped[int] = mapped_column(default=1)
+    status: Mapped[str] = mapped_column(String(16), default="ok")  # ok | error | cached | reserved
+    input_tokens: Mapped[int] = mapped_column(default=0)
+    output_tokens: Mapped[int] = mapped_column(default=0)
+    images: Mapped[int] = mapped_column(default=0)
+    cost_usd: Mapped[Decimal] = mapped_column(Money, default=0)
+    cost_nature: Mapped[str] = mapped_column(String(12), default="actual")  # actual (from usage) | estimated
+    latency_ms: Mapped[int] = mapped_column(default=0)
+    error: Mapped[str] = mapped_column(Text, default="")
+
+
+class AiCache(Row):
+    __tablename__ = "ai_cache"
+    key: Mapped[str] = mapped_column(String(64), unique=True)
+    response: Mapped[dict[str, Any]]
+    expires_at: Mapped[datetime]
+
+
+class PromptVersion(Row):
+    __tablename__ = "prompt_versions"
+    __table_args__ = (UniqueConstraint("key", "version"),)
+    key: Mapped[str] = mapped_column(String(60), index=True)
+    version: Mapped[int]
+    body: Mapped[str] = mapped_column(Text)
+    active: Mapped[bool] = mapped_column(default=False)
+    author: Mapped[str] = mapped_column(String(255), default="system")
+
+
+# ---- finance reference data ----------------------------------------------------------------------
+class FeeRule(Row):
+    """Versioned, sourced fee data. Never hardcode a marketplace fee in code; add a row here."""
+    __tablename__ = "fee_rules"
+    code: Mapped[str] = mapped_column(String(40), index=True)
+    label: Mapped[str] = mapped_column(String(120))
+    country: Mapped[str] = mapped_column(String(2), default="MA")
+    percent: Mapped[Decimal] = mapped_column(Numeric(8, 4), default=0)
+    fixed_amount: Mapped[Decimal] = mapped_column(Money, default=0)
+    fixed_currency: Mapped[str] = mapped_column(String(3), default="USD")
+    base: Mapped[str] = mapped_column(String(24), default="item_and_shipping")
+    threshold_amount: Mapped[Decimal | None] = mapped_column(Money)
+    enabled: Mapped[bool] = mapped_column(default=True)
+    effective_from: Mapped[date]
+    effective_to: Mapped[date | None]
+    source_url: Mapped[str] = mapped_column(Text, default="")
+    verified_on: Mapped[date | None]
+    verification: Mapped[str] = mapped_column(String(20), default="unverified")  # official|third_party|unverified|user
+    notes: Mapped[str] = mapped_column(Text, default="")
+
+
+class FxRate(Row):
+    __tablename__ = "fx_rates"
+    base: Mapped[str] = mapped_column(String(3))
+    quote: Mapped[str] = mapped_column(String(3))
+    rate: Mapped[Decimal] = mapped_column(Numeric(18, 8))
+    as_of: Mapped[date]
+    source: Mapped[str] = mapped_column(String(120))
+
+
+class LedgerEntry(Row):
+    __tablename__ = "ledger_entries"
+    __table_args__ = (env_check(), UniqueConstraint("environment", "external_ref", name="uq_ledger_external"))
+    environment: Mapped[str] = mapped_column(String(12), default="live", index=True)
+    nature: Mapped[str] = mapped_column(String(12), default="actual")
+    occurred_at: Mapped[datetime] = mapped_column(index=True)
+    category: Mapped[str] = mapped_column(String(40), index=True)
+    amount: Mapped[Decimal] = mapped_column(Money)  # positive = in, negative = out, in `currency`
+    currency: Mapped[str] = mapped_column(String(3))
+    amount_base: Mapped[Decimal] = mapped_column(Money)  # converted to reporting currency when recorded
+    base_currency: Mapped[str] = mapped_column(String(3), default="USD")
+    order_id: Mapped[str | None] = mapped_column(ForeignKey("orders.id", ondelete="SET NULL"), index=True)
+    product_id: Mapped[str | None] = mapped_column(ForeignKey("products.id", ondelete="SET NULL"), index=True)
+    description: Mapped[str] = mapped_column(Text, default="")
+    source: Mapped[str] = mapped_column(String(40), default="manual")
+    external_ref: Mapped[str | None] = mapped_column(String(160))
+
+
+# ---- research ------------------------------------------------------------------------------------
+class ResearchImport(Row):
+    __tablename__ = "research_imports"
+    source: Mapped[str] = mapped_column(String(40))
+    filename: Mapped[str] = mapped_column(String(255), default="")
+    rows: Mapped[int] = mapped_column(default=0)
+    skipped: Mapped[int] = mapped_column(default=0)
+    notes: Mapped[str] = mapped_column(Text, default="")
+
+
+class Observation(Row):
+    __tablename__ = "observations"
+    __table_args__ = (Index("ix_obs_kw_metric", "keyword", "metric"), env_check())
+    environment: Mapped[str] = mapped_column(String(12), default="live")
+    import_id: Mapped[str | None] = mapped_column(ForeignKey("research_imports.id", ondelete="CASCADE"), index=True)
+    keyword: Mapped[str] = mapped_column(String(160), index=True)
+    metric: Mapped[str] = mapped_column(String(40))
+    value: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    unit: Mapped[str] = mapped_column(String(20), default="")
+    period: Mapped[str] = mapped_column(String(20), default="")  # e.g. 2026-10 or 2026-10-04
+    country: Mapped[str] = mapped_column(String(8), default="")
+    source: Mapped[str] = mapped_column(String(60))
+    source_detail: Mapped[str] = mapped_column(Text, default="")
+    retrieved_at: Mapped[datetime] = mapped_column(default=utcnow)
+    confidence: Mapped[str] = mapped_column(String(8), default="medium")  # low | medium | high
+    nature: Mapped[str] = mapped_column(String(12), default="observed")  # observed | estimated | simulated
+
+
+class ResearchDocument(Row):
+    """Untrusted text (reviews, notes) supplied by the user for analysis."""
+    __tablename__ = "research_documents"
+    kind: Mapped[str] = mapped_column(String(20), default="reviews")
+    topic: Mapped[str] = mapped_column(String(160))
+    source: Mapped[str] = mapped_column(String(160))
+    body: Mapped[str] = mapped_column(Text)
+    analysis: Mapped[dict[str, Any]] = mapped_column(default=dict)
+
+
+class Opportunity(Row):
+    __tablename__ = "opportunities"
+    __table_args__ = (env_check(),)
+    environment: Mapped[str] = mapped_column(String(12), default="live")
+    name: Mapped[str] = mapped_column(String(200))
+    business_model: Mapped[str] = mapped_column(String(20))  # pod | digital | craft_supply
+    product_type: Mapped[str] = mapped_column(String(40))
+    category: Mapped[str] = mapped_column(String(120), default="")
+    audience: Mapped[str] = mapped_column(Text, default="")
+    keywords: Mapped[list[Any]] = mapped_column(default=list)
+    concept: Mapped[str] = mapped_column(Text, default="")
+    differentiation: Mapped[str] = mapped_column(Text, default="")
+    risks: Mapped[list[Any]] = mapped_column(default=list)
+    evidence: Mapped[list[Any]] = mapped_column(default=list)
+    inputs: Mapped[dict[str, Any]] = mapped_column(default=dict)     # price/cost inputs with provenance
+    economics: Mapped[dict[str, Any]] = mapped_column(default=dict)  # profitability engine output
+    scoring: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    score: Mapped[Decimal] = mapped_column(Numeric(6, 2), default=0, index=True)
+    filters: Mapped[list[Any]] = mapped_column(default=list)
+    eligible: Mapped[bool] = mapped_column(default=False)
+    supplier: Mapped[str] = mapped_column(String(40), default="")
+    status: Mapped[str] = mapped_column(String(16), default="new", index=True)  # new|saved|approved|rejected
+    origin: Mapped[str] = mapped_column(String(20), default="manual")  # manual | ai
+    decided_by: Mapped[str] = mapped_column(String(255), default="")
+    decided_at: Mapped[datetime | None]
+
+
+# ---- product creation ----------------------------------------------------------------------------
+class Product(Row):
+    __tablename__ = "products"
+    __table_args__ = (env_check(),)
+    environment: Mapped[str] = mapped_column(String(12), default="live")
+    opportunity_id: Mapped[str | None] = mapped_column(ForeignKey("opportunities.id", ondelete="SET NULL"))
+    name: Mapped[str] = mapped_column(String(200))
+    business_model: Mapped[str] = mapped_column(String(20))
+    product_type: Mapped[str] = mapped_column(String(40))
+    sku: Mapped[str] = mapped_column(String(40), unique=True)
+    stage: Mapped[str] = mapped_column(String(20), default="design", index=True)
+    price: Mapped[Decimal | None] = mapped_column(Money)
+    currency: Mapped[str] = mapped_column(String(3), default="USD")
+    production_cost: Mapped[Decimal | None] = mapped_column(Money)
+    shipping_cost: Mapped[Decimal | None] = mapped_column(Money)
+    shipping_price: Mapped[Decimal] = mapped_column(Money, default=0)
+    cost_nature: Mapped[str] = mapped_column(String(12), default="estimated")
+    cost_source: Mapped[str] = mapped_column(String(200), default="")
+    supplier: Mapped[str] = mapped_column(String(40), default="")
+    supplier_ref: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    personalization: Mapped[list[Any]] = mapped_column(default=list)
+    etsy_listing_id: Mapped[str | None] = mapped_column(String(40), index=True)
+    meta: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    archived: Mapped[bool] = mapped_column(default=False)
+
+
+class Asset(Row):
+    __tablename__ = "assets"
+    storage_key: Mapped[str] = mapped_column(String(255), unique=True)
+    filename: Mapped[str] = mapped_column(String(255))
+    mime: Mapped[str] = mapped_column(String(80))
+    size: Mapped[int]
+    sha256: Mapped[str] = mapped_column(String(64), index=True)
+    width: Mapped[int | None]
+    height: Mapped[int | None]
+    meta: Mapped[dict[str, Any]] = mapped_column(default=dict)
+
+
+class Design(Row):
+    __tablename__ = "designs"
+    product_id: Mapped[str] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(160))
+    status: Mapped[str] = mapped_column(String(16), default="draft")  # draft | approved | rejected
+    creative_brief: Mapped[str] = mapped_column(Text, default="")
+    human_contribution: Mapped[str] = mapped_column(Text, default="")
+    approved_version_id: Mapped[str | None] = mapped_column(String(32))
+    versions: Mapped[list["DesignVersion"]] = relationship(order_by="DesignVersion.number",
+                                                           cascade="all, delete-orphan")
+
+
+class DesignVersion(Row):
+    __tablename__ = "design_versions"
+    __table_args__ = (UniqueConstraint("design_id", "number"),)
+    design_id: Mapped[str] = mapped_column(ForeignKey("designs.id", ondelete="CASCADE"), index=True)
+    number: Mapped[int]
+    asset_id: Mapped[str] = mapped_column(ForeignKey("assets.id"))
+    parent_id: Mapped[str | None] = mapped_column(String(32))
+    origin: Mapped[str] = mapped_column(String(24))  # ai | typography | upload | edit
+    ai_used: Mapped[bool] = mapped_column(default=False)
+    simulated: Mapped[bool] = mapped_column(default=False)
+    params: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    validation: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    note: Mapped[str] = mapped_column(Text, default="")
+    asset: Mapped[Asset] = relationship(lazy="joined")
+
+
+class ProductImage(Row):
+    """Listing images: mockups, photos, guides."""
+    __tablename__ = "product_images"
+    product_id: Mapped[str] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), index=True)
+    asset_id: Mapped[str] = mapped_column(ForeignKey("assets.id"))
+    design_version_id: Mapped[str | None] = mapped_column(String(32))
+    kind: Mapped[str] = mapped_column(String(30))
+    label: Mapped[str] = mapped_column(String(160), default="")
+    alt_text: Mapped[str] = mapped_column(String(500), default="")
+    rank: Mapped[int] = mapped_column(default=1)
+    status: Mapped[str] = mapped_column(String(16), default="draft")  # draft | approved | rejected
+    ai_used: Mapped[bool] = mapped_column(default=False)
+    simulated: Mapped[bool] = mapped_column(default=False)
+    rights_confirmed: Mapped[bool] = mapped_column(default=False)
+    params: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    asset: Mapped[Asset] = relationship(lazy="joined")
+
+
+class DigitalFile(Row):
+    """Files delivered to the buyer of a digital product."""
+    __tablename__ = "digital_files"
+    product_id: Mapped[str] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), index=True)
+    asset_id: Mapped[str] = mapped_column(ForeignKey("assets.id"))
+    label: Mapped[str] = mapped_column(String(160), default="")
+    generator: Mapped[str] = mapped_column(String(40), default="upload")
+    params: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    asset: Mapped[Asset] = relationship(lazy="joined")
+
+
+class Listing(Row):
+    __tablename__ = "listings"
+    product_id: Mapped[str] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), index=True)
+    variant: Mapped[int] = mapped_column(default=1)
+    status: Mapped[str] = mapped_column(String(16), default="draft")  # draft|approved|rejected|etsy_draft|published
+    title: Mapped[str] = mapped_column(Text, default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    tags: Mapped[list[Any]] = mapped_column(default=list)
+    materials: Mapped[list[Any]] = mapped_column(default=list)
+    attributes: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    faqs: Mapped[list[Any]] = mapped_column(default=list)
+    variations: Mapped[list[Any]] = mapped_column(default=list)
+    personalization: Mapped[list[Any]] = mapped_column(default=list)
+    price: Mapped[Decimal | None] = mapped_column(Money)
+    currency: Mapped[str] = mapped_column(String(3), default="USD")
+    quantity: Mapped[int] = mapped_column(default=1)
+    taxonomy_id: Mapped[int | None]
+    category: Mapped[str] = mapped_column(String(160), default="")
+    who_made: Mapped[str] = mapped_column(String(20), default="i_did")
+    when_made: Mapped[str] = mapped_column(String(20), default="made_to_order")
+    is_supply: Mapped[bool] = mapped_column(default=False)
+    listing_type: Mapped[str] = mapped_column(String(12), default="physical")
+    shipping_info: Mapped[str] = mapped_column(Text, default="")
+    production_partner: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    ai_disclosure: Mapped[str] = mapped_column(Text, default="")
+    origin: Mapped[str] = mapped_column(String(12), default="template")  # ai | template | manual
+    simulated: Mapped[bool] = mapped_column(default=False)
+    quality: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    validation: Mapped[list[Any]] = mapped_column(default=list)
+    content_hash: Mapped[str] = mapped_column(String(64), default="")
+    approved_hash: Mapped[str] = mapped_column(String(64), default="")
+    approved_by: Mapped[str] = mapped_column(String(255), default="")
+    approved_at: Mapped[datetime | None]
+    etsy_listing_id: Mapped[str | None] = mapped_column(String(40))
+    etsy_state: Mapped[dict[str, Any]] = mapped_column(default=dict)
+
+
+class ComplianceReport(Row):
+    __tablename__ = "compliance_reports"
+    product_id: Mapped[str] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), index=True)
+    listing_id: Mapped[str | None] = mapped_column(String(32))
+    verdict: Mapped[str] = mapped_column(String(16))  # pass | review | fail
+    findings: Mapped[list[Any]] = mapped_column(default=list)
+    content_hash: Mapped[str] = mapped_column(String(64), default="")
+    acknowledged_by: Mapped[str] = mapped_column(String(255), default="")
+    acknowledged_at: Mapped[datetime | None]
+
+
+class IpTerm(Row):
+    __tablename__ = "ip_terms"
+    term: Mapped[str] = mapped_column(String(120), unique=True)
+    kind: Mapped[str] = mapped_column(String(20), default="brand")  # brand | character | phrase | person
+    severity: Mapped[str] = mapped_column(String(8), default="block")  # block | review
+
+
+# ---- integrations --------------------------------------------------------------------------------
+class Shop(Row):
+    __tablename__ = "shops"
+    __table_args__ = (env_check(),)
+    environment: Mapped[str] = mapped_column(String(12), default="live")
+    etsy_shop_id: Mapped[str] = mapped_column(String(40), unique=True)
+    etsy_user_id: Mapped[str] = mapped_column(String(40), default="")
+    name: Mapped[str] = mapped_column(String(120), default="")
+    currency: Mapped[str] = mapped_column(String(3), default="USD")
+    scopes: Mapped[str] = mapped_column(Text, default="")
+    token: Mapped[str] = mapped_column(Text, default="")  # Fernet token
+    token_expires_at: Mapped[datetime | None]
+    status: Mapped[str] = mapped_column(String(16), default="connected")
+    config: Mapped[dict[str, Any]] = mapped_column(default=dict)  # shipping profile, readiness state, partners
+    last_sync_at: Mapped[datetime | None]
+
+
+class SupplierItem(Row):
+    """Supplier catalogue offer. Costs may come from an API or be entered by hand; provenance is recorded."""
+    __tablename__ = "supplier_items"
+    __table_args__ = (env_check(),
+                      UniqueConstraint("environment", "provider", "external_id", "variant", name="uq_supplier_item"))
+    environment: Mapped[str] = mapped_column(String(12), default="live")
+    provider: Mapped[str] = mapped_column(String(40), index=True)
+    external_id: Mapped[str] = mapped_column(String(120))
+    variant: Mapped[str] = mapped_column(String(120), default="")
+    product_type: Mapped[str] = mapped_column(String(40), default="", index=True)
+    title: Mapped[str] = mapped_column(String(255))
+    print_provider: Mapped[str] = mapped_column(String(120), default="")
+    currency: Mapped[str] = mapped_column(String(3), default="USD")
+    production_cost: Mapped[Decimal | None] = mapped_column(Money)
+    shipping_cost: Mapped[Decimal | None] = mapped_column(Money)
+    regions: Mapped[list[Any]] = mapped_column(default=list)
+    delivery_days_min: Mapped[int | None]
+    delivery_days_max: Mapped[int | None]
+    in_stock: Mapped[bool | None]
+    reliability: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))  # 0-100, documented only
+    reliability_source: Mapped[str] = mapped_column(String(200), default="")
+    nature: Mapped[str] = mapped_column(String(12), default="observed")
+    source: Mapped[str] = mapped_column(String(120), default="")
+    specs: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    retrieved_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+# ---- orders --------------------------------------------------------------------------------------
+class Order(Row):
+    __tablename__ = "orders"
+    __table_args__ = (env_check(), UniqueConstraint("environment", "external_id", name="uq_order_external"))
+    environment: Mapped[str] = mapped_column(String(12), default="live", index=True)
+    shop_id: Mapped[str | None] = mapped_column(ForeignKey("shops.id", ondelete="SET NULL"))
+    external_id: Mapped[str] = mapped_column(String(60))
+    ordered_at: Mapped[datetime] = mapped_column(index=True)
+    status: Mapped[str] = mapped_column(String(24), default="new", index=True)
+    issues: Mapped[list[Any]] = mapped_column(default=list)
+    currency: Mapped[str] = mapped_column(String(3), default="USD")
+    subtotal: Mapped[Decimal] = mapped_column(Money, default=0)
+    shipping_charged: Mapped[Decimal] = mapped_column(Money, default=0)
+    tax: Mapped[Decimal] = mapped_column(Money, default=0)
+    discount: Mapped[Decimal] = mapped_column(Money, default=0)
+    total: Mapped[Decimal] = mapped_column(Money, default=0)
+    refunded: Mapped[Decimal] = mapped_column(Money, default=0)
+    buyer: Mapped[str] = mapped_column(Text, default="")  # encrypted name/address (personal data)
+    country: Mapped[str] = mapped_column(String(2), default="")
+    buyer_message: Mapped[str] = mapped_column(Text, default="")
+    ship_by: Mapped[datetime | None]
+    shipped_at: Mapped[datetime | None]
+    tracking_code: Mapped[str] = mapped_column(String(80), default="")
+    tracking_carrier: Mapped[str] = mapped_column(String(60), default="")
+    tracking_synced: Mapped[bool] = mapped_column(default=False)
+    profit: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    source: Mapped[str] = mapped_column(String(30), default="etsy")
+    items: Mapped[list["OrderItem"]] = relationship(cascade="all, delete-orphan")
+
+
+class OrderItem(Row):
+    __tablename__ = "order_items"
+    order_id: Mapped[str] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), index=True)
+    product_id: Mapped[str | None] = mapped_column(ForeignKey("products.id", ondelete="SET NULL"), index=True)
+    external_listing_id: Mapped[str] = mapped_column(String(40), default="")
+    sku: Mapped[str] = mapped_column(String(60), default="")
+    title: Mapped[str] = mapped_column(Text, default="")
+    quantity: Mapped[int] = mapped_column(default=1)
+    price: Mapped[Decimal] = mapped_column(Money, default=0)
+    variations: Mapped[list[Any]] = mapped_column(default=list)
+    personalization: Mapped[str] = mapped_column(Text, default="")
+    is_digital: Mapped[bool] = mapped_column(default=False)
+
+
+class Fulfillment(Row):
+    __tablename__ = "fulfillments"
+    order_id: Mapped[str] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), unique=True)
+    provider: Mapped[str] = mapped_column(String(40))
+    status: Mapped[str] = mapped_column(String(24), default="prepared", index=True)
+    payload: Mapped[str] = mapped_column(Text, default="")  # encrypted: contains the shipping address
+    cost: Mapped[Decimal | None] = mapped_column(Money)
+    currency: Mapped[str] = mapped_column(String(3), default="USD")
+    cost_nature: Mapped[str] = mapped_column(String(12), default="estimated")
+    external_id: Mapped[str] = mapped_column(String(80), default="")
+    approved_by: Mapped[str] = mapped_column(String(255), default="")
+    submitted_at: Mapped[datetime | None]
+    error: Mapped[str] = mapped_column(Text, default="")
+
+
+# ---- engagement ----------------------------------------------------------------------------------
+class CustomerCase(Row):
+    __tablename__ = "customer_cases"
+    order_id: Mapped[str | None] = mapped_column(ForeignKey("orders.id", ondelete="SET NULL"))
+    category: Mapped[str] = mapped_column(String(40))
+    customer_message: Mapped[str] = mapped_column(Text)
+    draft: Mapped[str] = mapped_column(Text, default="")
+    facts_used: Mapped[list[Any]] = mapped_column(default=list)
+    warnings: Mapped[list[Any]] = mapped_column(default=list)
+    origin: Mapped[str] = mapped_column(String(12), default="")
+    needs_approval: Mapped[bool] = mapped_column(default=True)
+    status: Mapped[str] = mapped_column(String(20), default="open")  # open|drafted|approved|sent_manually|closed
+    approved_by: Mapped[str] = mapped_column(String(255), default="")
+
+
+class Campaign(Row):
+    __tablename__ = "campaigns"
+    name: Mapped[str] = mapped_column(String(160))
+    kind: Mapped[str] = mapped_column(String(40))
+    starts_on: Mapped[date | None]
+    ends_on: Mapped[date | None]
+    budget: Mapped[Decimal] = mapped_column(Money, default=0)
+    brief: Mapped[str] = mapped_column(Text, default="")
+    metrics: Mapped[dict[str, Any]] = mapped_column(default=dict)  # entered manually, labelled as such
+    status: Mapped[str] = mapped_column(String(16), default="draft")
+
+
+class ContentItem(Row):
+    __tablename__ = "content_items"
+    campaign_id: Mapped[str | None] = mapped_column(ForeignKey("campaigns.id", ondelete="CASCADE"), index=True)
+    product_id: Mapped[str | None] = mapped_column(ForeignKey("products.id", ondelete="SET NULL"))
+    channel: Mapped[str] = mapped_column(String(30))
+    title: Mapped[str] = mapped_column(String(255), default="")
+    body: Mapped[str] = mapped_column(Text, default="")
+    hashtags: Mapped[list[Any]] = mapped_column(default=list)
+    asset_id: Mapped[str | None] = mapped_column(String(32))
+    scheduled_for: Mapped[date | None]
+    status: Mapped[str] = mapped_column(String(20), default="draft")  # draft|approved|published_manually|rejected
+    warnings: Mapped[list[Any]] = mapped_column(default=list)
+
+
+class Recommendation(Row):
+    __tablename__ = "recommendations"
+    environment: Mapped[str] = mapped_column(String(12), default="live")
+    kind: Mapped[str] = mapped_column(String(40))
+    title: Mapped[str] = mapped_column(String(200))
+    supporting_data: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    reasoning: Mapped[str] = mapped_column(Text)
+    expected_benefit: Mapped[str] = mapped_column(Text)
+    risks: Mapped[str] = mapped_column(Text)
+    confidence: Mapped[str] = mapped_column(String(8))
+    action: Mapped[str] = mapped_column(Text)
+    origin: Mapped[str] = mapped_column(String(10), default="rules")  # rules | ai
+    status: Mapped[str] = mapped_column(String(16), default="open")  # open|accepted|dismissed|done
+    dedupe_key: Mapped[str] = mapped_column(String(120), index=True)
+    product_id: Mapped[str | None] = mapped_column(String(32))
+
+
+class ListingStat(Row):
+    """Visit snapshots per product and day; imported or synchronised, never invented."""
+    __tablename__ = "listing_stats"
+    __table_args__ = (env_check(), UniqueConstraint("environment", "product_id", "day", name="uq_listing_stat"))
+    environment: Mapped[str] = mapped_column(String(12), default="live")
+    product_id: Mapped[str] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), index=True)
+    day: Mapped[date]
+    visits: Mapped[int] = mapped_column(default=0)
+    favorites: Mapped[int] = mapped_column(default=0)
+    ad_spend: Mapped[Decimal] = mapped_column(Money, default=0)
+    source: Mapped[str] = mapped_column(String(60), default="manual")
+    nature: Mapped[str] = mapped_column(String(12), default="actual")
