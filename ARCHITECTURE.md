@@ -41,6 +41,7 @@ Browser ── Next.js 16 (UI, same-origin /api proxy) ── FastAPI ── Pos
    interrupted job is failed for review, never silently rerun.
 10. **Same-origin proxy** instead of CORS: SameSite=Strict HttpOnly session cookie plus a CSRF header.
 11. **Etsy OAuth by pasted URL.** Etsy requires HTTPS redirects; pasting the address avoids a public callback for local use.
+13. **Guidance is derived, not stored.** `services/guide.py` computes next steps and checklists from facts, so they cannot go stale.
 12. **Automation may submit supplier orders, never publish.** See `guard.ALWAYS_HUMAN`.
 
 ## Security summary

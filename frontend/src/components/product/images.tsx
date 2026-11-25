@@ -23,13 +23,13 @@ export function ImagesTab({ p }: { p: Any }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" onClick={() => setDlg("make")}><Plus /> Create image</Button>
+        <Button size="sm" onClick={() => setDlg("make")}><Plus /> Draw a picture</Button>
         <Button size="sm" variant="outline" onClick={() => setDlg("upload")}>Upload photo or mockup</Button>
         <Button size="sm" variant="outline" onClick={() => setDlg("template")}>Place on template photo</Button>
         {p.supplier_ref?.product_id && p.environment === "live" && <Go size="sm" variant="outline" run={() => act(`/products/${p.id}/supplier-mockups`, { method: "POST" }, { ok: "Supplier mockups imported" })}>Import supplier mockups</Go>}
       </div>
-      <Panel sub="" title="Listing images" flush>
-        {p.images.length === 0 ? <Empty title="No images yet">Supplier mockups and real photos represent the item best. Drawn illustrations are supporting images.</Empty> : (
+      <Panel title="Pictures buyers will see" sub="The first one matters most. Use the arrows to change the order." flush actions={p.images.some((i: Any) => i.status === "draft" && !i.simulated) && <Go size="sm" run={() => act(`/products/${p.id}/images/approve-all`, { method: "POST" }, { ok: "All pictures approved" })}><CheckIcon /> Approve all</Go>}>
+        {p.images.length === 0 ? <Empty title="No pictures yet" action={<Button onClick={() => setDlg("make")}><Plus /> Draw one for me</Button>}>The app can draw your design on the product. A supplier mockup or your own photo looks more real to buyers.</Empty> : (
           <ul className="grid gap-4 p-4 sm:grid-cols-2 lg:grid-cols-4">
             {p.images.map((i: Any, n: number) => (
               <li key={i.id} className="space-y-2">

@@ -5,7 +5,7 @@ import { Download, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useAct } from "@/components/act";
 import { Chart } from "@/components/charts";
 import { Async, Check, DataTable, Empty, Field, Go, KV, Nature, Page, Panel, Pick, Stat, Tag, useApi, useTab } from "@/components/kit";
-import { useMe } from "@/components/shell";
+import { useMe } from "@/components/me";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -22,7 +22,7 @@ export default function Finance() {
   const q = useApi(`/finance?start=${start}`);
   const { act } = useAct();
   return (
-    <Page title="Finance" sub="Deterministic calculations from recorded entries, dated fee rules and your exchange rates." actions={<><Pick label="Period" className="w-36" value={days} onChange={setDays} options={[["7", "Last 7 days"], ["30", "Last 30 days"], ["90", "Last 90 days"], ["365", "Last year"]]} /><Button variant="outline" onClick={() => download(`/finance/export?start=${start}`, "ledger.csv")}><Download /> Export CSV</Button></>}>
+    <Page title="Finance" sub="What came in, what went out and what you keep." actions={<><Pick label="Period" className="w-36" value={days} onChange={setDays} options={[["7", "Last 7 days"], ["30", "Last 30 days"], ["90", "Last 90 days"], ["365", "Last year"]]} /><Button variant="outline" onClick={() => download(`/finance/export?start=${start}`, "ledger.csv")}><Download /> Export CSV</Button></>}>
       <Tabs value={tab} onValueChange={(v) => setTab(String(v))}>
         <div className="overflow-x-auto"><TabsList><TabsTrigger value="pnl">Profit & loss</TabsTrigger><TabsTrigger value="cash">Cash flow</TabsTrigger><TabsTrigger value="sim">Simulator</TabsTrigger><TabsTrigger value="ledger">Ledger</TabsTrigger><TabsTrigger value="fees">Fees</TabsTrigger><TabsTrigger value="fx">Exchange rates</TabsTrigger></TabsList></div>
         <TabsContent value="pnl" className="mt-4"><Async q={q}>{(d) => {
@@ -138,9 +138,9 @@ function Fx({ rows }: { rows: Any[] }) {
     <div className="grid gap-4 lg:grid-cols-[340px_1fr]">
       <div className="space-y-4">
         <Panel title="Enter a rate"><div className="grid grid-cols-2 gap-3"><Field label="1 unit of"><Pick value={f.base} onChange={set("base")} options={CUR} /></Field><Field label="equals, in"><Pick value={f.quote} onChange={set("quote")} options={CUR} /></Field><Field label="Rate"><Input inputMode="decimal" value={f.rate} onChange={set("rate")} /></Field><Field label="As of"><Input type="date" value={f.as_of} onChange={set("as_of")} /></Field><Field label="Source" className="col-span-2"><Input placeholder="Bank Al-Maghrib" value={f.source} onChange={set("source")} /></Field><Go className="col-span-2" disabled={!Number(f.rate) || f.source.length < 3 || f.base === f.quote} run={async () => { if (await act("/finance/fx", { body: { ...f, rate: Number(f.rate) } }, { ok: "Rate saved" })) setF({ ...f, rate: "" }); }}>Save rate</Go></div></Panel>
-        <Panel title="Reference rates"><p className="mb-3 text-sm text-muted-foreground">USD, EUR and GBP from the European Central Bank. The ECB does not publish MAD.</p><Go variant="outline" run={() => act("/finance/fx/ecb", { method: "POST" }, { ok: "ECB rates updated" })}><RefreshCw /> Refresh from ECB</Go></Panel>
+        <Panel title="Today’s rates"><p className="mb-3 text-sm text-muted-foreground">Includes the dirham. Rates by <a className="underline" href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer">Exchange Rate API</a>, updated daily.</p><Go className="mb-3" run={() => act("/finance/fx/auto", { method: "POST" }, { ok: "Today’s rates saved" })}><RefreshCw /> Get today’s rates</Go><p className="mb-2 text-xs text-muted-foreground">Or use European Central Bank rates (without MAD):</p><Go variant="outline" run={() => act("/finance/fx/ecb", { method: "POST" }, { ok: "ECB rates updated" })}><RefreshCw /> Refresh from ECB</Go></Panel>
       </div>
-      <Panel title="Rates on record" flush><DataTable rows={rows} empty={<Empty title="No rates yet">No rate is assumed. Profitability needs at least MAD to your listing currency.</Empty>} cols={[{ key: "p", label: "Pair", render: (r) => `1 ${r.base} = ${num(r.rate, 6)} ${r.quote}` }, { key: "as_of", label: "As of", render: (r) => day(r.as_of) }, { key: "source", label: "Source" }]} /></Panel>
+      <Panel title="Rates on record" flush><DataTable rows={rows} empty={<Empty title="No rates yet">Press “Get today’s rates”. The app never guesses one.</Empty>} cols={[{ key: "p", label: "Pair", render: (r) => `1 ${r.base} = ${num(r.rate, 6)} ${r.quote}` }, { key: "as_of", label: "As of", render: (r) => day(r.as_of) }, { key: "source", label: "Source" }]} /></Panel>
     </div>
   );
 }

@@ -111,8 +111,8 @@ def logout(request: Request, response: Response, db: Db, user: Viewer):
 
 @api.get("/auth/me")
 def me(db: Db, user: Viewer):
-    g, a = S.load(db, S.General), S.load(db, S.Automation)
-    return {"user": row(user), "workspace": g.workspace, "currency": g.reporting_currency, "mode": a.mode,
+    g, a, x = S.load(db, S.General), S.load(db, S.Automation), S.load(db, S.Experience)
+    return {"user": row(user), "onboarded": x.onboarded, "simple": x.simple, "workspace": g.workspace, "currency": g.reporting_currency, "mode": a.mode,
             "emergency_stop": a.emergency_stop, "live_actions_enabled": a.live_actions_enabled,
             "live_latch": get_config().allow_live_actions}
 

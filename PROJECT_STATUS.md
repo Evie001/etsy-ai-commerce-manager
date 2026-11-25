@@ -1,14 +1,14 @@
 # Project status (2026-11-24)
 
-The MVP acceptance criteria are met and exercised by an automated browser test. All seven phases have working code, with the
-limits below.
+All seven phases have working code, with the limits below. The browser test follows the MVP path in simulation with simulated AI,
+typography instead of AI images and rule-based copy. It does not enter a real AI key.
 
 ## Evidence
 
 | Check | Result |
 |---|---|
-| Backend tests (real PostgreSQL 18; external HTTP mocked) | 182 |
-| Browser tests (full stack, Chrome) | 12 |
+| Backend tests (real PostgreSQL 18; external HTTP mocked) | 197 |
+| Browser tests (full stack, Chrome) | 20 |
 | Type check, lint, production build, migration drift | clean |
 | Real local AI (Ollama qwen2.5:7b): ideas, listing, reply, assistant | worked; 1-4 minutes each on this PC |
 | Backup and restore | verified by restoring into a scratch database |
@@ -23,6 +23,7 @@ limits below.
 | Printify | yes | vendor OpenAPI; mocked HTTP | **no** |
 | Printful | yes (product creation is manual) | vendor OpenAPI; payload tests | **no** |
 | Gelato | orders only, experimental | docs index; payload test | **no** |
+| Exchange rates (ExchangeRate-API open access, includes MAD) | yes | endpoint read once by hand; mocked tests | not through the app |
 | ECB exchange rates | yes | format known | not run |
 | Docker Compose, CI | written | YAML valid, image tags exist | **not run: Docker is not installed here** |
 | S3 storage, Celery | written | imports only | **no** |

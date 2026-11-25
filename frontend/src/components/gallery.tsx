@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { Plus, Search } from "lucide-react";
 import { useAct } from "./act";
 import { Async, Empty, Field, Go, Img, Page, Panel, Pick, Status, useApi } from "./kit";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Any } from "@/lib/api";
@@ -33,7 +33,7 @@ export function Gallery({ title, sub, tab }: { title: string; sub: string; tab: 
   const q = useApi("/products");
   const [s, setS] = useState(""), [add, setAdd] = useState(false);
   return (
-    <Page title={title} sub={sub} actions={<Button onClick={() => setAdd(true)}><Plus /> New product</Button>}>
+    <Page title={title} sub={sub} actions={<><Button variant="outline" onClick={() => setAdd(true)}>Blank product</Button><Link href="/create" className={buttonVariants()}><Plus /> Create a product</Link></>}>
       <div className="relative w-full sm:w-64"><Search className="absolute top-2 left-2.5 size-4 text-muted-foreground" aria-hidden /><Input aria-label="Search products" placeholder="Search products" className="pl-8" value={s} onChange={(e) => setS(e.target.value)} /></div>
       <Async q={q}>{(d) => {
         const rows = d.filter((p: Any) => p.name.toLowerCase().includes(s.toLowerCase()));

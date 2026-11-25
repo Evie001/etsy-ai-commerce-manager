@@ -4,8 +4,10 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Sparkles, Trash2 } from "lucide-react";
 import { useAct } from "@/components/act";
+import { More, Tip } from "@/components/friendly";
 import { Chart } from "@/components/charts";
 import { Async, Check, Conf, DataTable, Empty, Field, FileDrop, Go, KV, Nature, Page, Panel, Pick, Tag, useApi, useTab } from "@/components/kit";
+import { useMe } from "@/components/me";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -19,18 +21,19 @@ export default function Research() {
   const q = useApi("/research");
   const [tab, setTab] = useTab("keywords");
   const { act } = useAct();
+  const me = useMe();
   const router = useRouter();
   const [open, setOpen] = useState<string | null>(null);
   return (
-    <Page title="Market Intelligence" sub="Only numbers you import or retrieve from an authorised source appear here. Each keeps its source, date, confidence and whether it was observed or estimated."
-      actions={<Go run={async () => { const r = await act("/opportunities/generate", { body: { count: 5 } }, { ok: "Opportunities generated" }); if (r) router.push("/opportunities"); }}><Sparkles /> Generate opportunities</Go>}>
+    <Page title="Market Intelligence" sub="What buyers search for, and how many sellers compete. The app never invents numbers: they come from files or sources you add."
+      actions={<Go run={async () => { const r = await act("/opportunities/generate", { body: { count: 5 } }, { ok: "Opportunities generated" }); if (r) router.push("/opportunities"); }}><Sparkles /> Find product ideas</Go>}>
       <Tabs value={tab} onValueChange={(v) => setTab(String(v))}>
         <TabsList><TabsTrigger value="keywords">Keywords</TabsTrigger><TabsTrigger value="import">Import data</TabsTrigger><TabsTrigger value="reviews">Review insights</TabsTrigger></TabsList>
         <TabsContent value="keywords" className="mt-4">
           <Async q={q}>{(d) => (
             <Panel flush>
               <DataTable rows={d.keywords} search={(r) => r.keyword} onRow={(r) => setOpen(r.keyword)}
-                empty={<Empty title="No market data yet" action={<Button size="sm" onClick={() => setTab("import")}>Import data</Button>}>Import an eRank or Google Trends export, or enter figures you have verified yourself.</Empty>}
+                empty={<Empty title="No market data yet" action={<span className="flex flex-wrap justify-center gap-2"><Button onClick={() => setTab("import")}>Add a file</Button>{me.workspace === "simulation" && <Go variant="outline" run={() => act("/guide/sample", { method: "POST" }, { ok: "Sample data added" })}>Use sample data</Go>}</span>}>Add a keyword file from eRank or Google Trends, or try the sample data first.</Empty>}
                 cols={[
                   { key: "keyword", label: "Keyword", render: (r) => <span className="font-medium">{r.keyword}</span> },
                   { key: "vol", label: "Searches / month", num: true, sort: (r) => Number(r.metrics.search_volume?.value ?? NaN) || null, render: (r) => <M m={r.metrics.search_volume} /> },
@@ -84,8 +87,9 @@ function Import({ data }: { data: Any }) {
   const [kw, setKw] = useState("");
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      <Panel title="CSV import" sub="eRank and Pinterest offer no suitable public API, and the Google Trends API is a closed alpha, so exports are imported.">
+      <Panel title="Add a file" sub="Download it from eRank, Google Trends or Pinterest Trends, then drop it here.">
         <div className="space-y-3">
+          <More label="How do I get this file?" open={false}><ul className="list-disc space-y-1.5 pl-4 text-sm"><li><span className="font-medium">eRank:</span> open Keyword Tool, search a phrase, then choose Export or Download CSV.</li><li><span className="font-medium">Google Trends:</span> search a phrase, set the period to 5 years, then use the download arrow on the chart.</li><li><span className="font-medium">Your own spreadsheet:</span> any CSV with a “Keyword” column and a “Searches” or “Competition” column.</li></ul></More>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Source"><Pick value={src} onChange={setSrc} options={Object.entries(data?.presets ?? { erank: { label: "eRank CSV export" } }).map(([k, v]: Any) => [k, v.label] as [string, string])} /></Field>
             <Field label="Country"><Input value={country} maxLength={8} onChange={(e) => setCountry(e.target.value.toUpperCase())} /></Field>
@@ -97,7 +101,7 @@ function Import({ data }: { data: Any }) {
             await act("/research/import", { form }, { ok: "Imported" });
             setBusy(false);
           }} />
-          <p className="text-xs text-muted-foreground">Values shown as upper bounds (such as “&lt; 20”) are skipped rather than guessed.</p>
+          <Tip>Numbers shown only as a limit, such as “&lt; 20”, are skipped rather than guessed.</Tip>
         </div>
       </Panel>
       <Panel title="Enter a verified figure">

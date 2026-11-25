@@ -1,11 +1,9 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Plus } from "lucide-react";
-import { NewProduct } from "@/components/gallery";
 import { Async, Img, Page, Tag, useApi } from "@/components/kit";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { Any } from "@/lib/api";
 
 const STAGES: [string, string, string, string][] = [
@@ -17,9 +15,8 @@ const STAGES: [string, string, string, string][] = [
 
 export default function Pipeline() {
   const q = useApi("/pipeline", 15000);
-  const [add, setAdd] = useState(false);
   return (
-    <Page title="Product Pipeline" sub="Stages are worked out from recorded facts. Editing anything after approval moves the product back." actions={<Button onClick={() => setAdd(true)}><Plus /> New product</Button>}>
+    <Page title="Product Pipeline" sub="Where each product is on its way to Etsy. Open one to see its next step." actions={<Link href="/create" className={buttonVariants()}><Plus /> Create a product</Link>}>
       <Async q={q}>{(d) => (
         <>
           {d.awaiting_decision > 0 && <Link href="/opportunities" className="flex items-center gap-2 rounded-xl border bg-card px-4 py-3 text-sm hover:border-foreground/25"><span className="font-medium">{d.awaiting_decision} product ideas await your decision</span><ArrowRight className="size-4" /></Link>}
@@ -41,7 +38,6 @@ export default function Pipeline() {
           </div>
         </>
       )}</Async>
-      {add && <NewProduct close={() => setAdd(false)} />}
     </Page>
   );
 }

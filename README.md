@@ -5,13 +5,17 @@ compliance → Etsy → orders → finance → recommendations. Print-on-demand 
 
 ## Start (Windows, no Docker)
 
+**Double-click `Start.cmd`.** Your browser opens by itself. The first start, and the first after an update, takes a minute or two.
+
 Needs [uv](https://docs.astral.sh/uv/), Node 22+ and PostgreSQL 18 binaries.
+
+For development with hot reload:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\dev.ps1
 ```
 
-Open http://localhost:3000 and create the owner account. The script creates `.env` with unique keys, a private PostgreSQL
+Create the owner account when asked; a short guide then sets everything up. The script creates `.env` with unique keys, a private PostgreSQL
 cluster on port 5433 (your existing PostgreSQL service is not touched), applies migrations and starts everything.
 **Back up `.env`**: it holds the key that decrypts your stored credentials.
 
@@ -24,13 +28,11 @@ docker compose up -d --build
 
 ## First steps in the app
 
-1. **Finance > Exchange rates**: enter MAD to your listing currency. No rate is assumed.
-2. **Settings > Business**: working capital, currencies, payout delay.
-3. **Settings > AI providers**: add a key, or use local Ollama. API access is not part of ChatGPT Plus or Claude subscriptions.
-4. **Market Intelligence > Import**: an eRank or Google Trends CSV.
-5. **Suppliers**: add prices. **Opportunities**: generate, review, approve. Then follow the pipeline.
+1. The welcome guide asks about practice or real shop, the exchange rate, your cash and AI, and can load sample data.
+2. The home page always says what to do next. **Create a product** walks through five steps with a live preview.
+3. Press **Ctrl+K** to find anything. The question marks explain words. **Simple view** folds away rarely used controls.
 
-You start in the **simulation workspace**. Live data is separate and never mixed in.
+You start in **practice mode**. Real data is separate and never mixed in.
 
 ## Safety
 

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { ChartLine, Sparkles } from "lucide-react";
 import { useAct } from "@/components/act";
 import { Async, Conf, DataTable, Empty, Field, Go, Nature, Page, Panel, Pick, Status, Tag, useApi, useTab } from "@/components/kit";
-import { useMe } from "@/components/shell";
+import { useMe } from "@/components/me";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Any, human, isoDay, money, num, pct, when } from "@/lib/api";

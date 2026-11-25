@@ -1,33 +1,36 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useQueryClient } from "@tanstack/react-query";
-import { Activity, Bell, Bot, Boxes, ChartLine, Compass, DollarSign, Factory, FlaskConical, ImageIcon, KanbanSquare, LayoutDashboard, Lightbulb, Loader2, LogOut, Megaphone, Menu, MessageSquare, Moon, OctagonX, Palette, PanelLeft, Send, Settings, ShoppingBag, Sun, Tags, Workflow, X } from "lucide-react";
+import { Activity, Bell, Bot, Boxes, ChartLine, Compass, DollarSign, Factory, FlaskConical, ImageIcon, KanbanSquare, LayoutDashboard, Lightbulb, Loader2, LogOut, Megaphone, Menu, MessageSquare, Moon, OctagonX, Palette, PanelLeft, Plus, Search, Send, Settings, ShoppingBag, Sun, Tags, Workflow, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Any, api, ApiError, when } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useAct } from "./act";
 import { Nature, Tag, useApi } from "./kit";
+import { Me, MeCtx } from "./me";
+import { Palette as SearchPalette } from "./palette";
 
-export const NAV: [string, string, React.ElementType][] = [
-  ["/", "Overview", LayoutDashboard], ["/research", "Market Intelligence", Compass], ["/opportunities", "Product Opportunities", Lightbulb],
-  ["/studio", "Design Studio", Palette], ["/mockups", "Mockup Studio", ImageIcon], ["/pipeline", "Product Pipeline", KanbanSquare],
-  ["/listings", "Listings", Tags], ["/suppliers", "Suppliers", Factory], ["/orders", "Orders", ShoppingBag],
-  ["/customer-service", "Customer Service", MessageSquare], ["/marketing", "Marketing", Megaphone], ["/finance", "Finance", DollarSign],
-  ["/analyst", "AI Business Analyst", ChartLine], ["/automations", "Automations", Workflow], ["/activity", "Activity Logs", Activity], ["/settings", "Settings", Settings],
+type Nav = [href: string, label: string, icon: React.ElementType];
+const HOME: Nav = ["/", "Overview", LayoutDashboard];
+export const GROUPS: { title: string; items: Nav[]; extra?: boolean }[] = [
+  { title: "Find ideas", items: [["/research", "Market Intelligence", Compass], ["/opportunities", "Product Opportunities", Lightbulb]] },
+  { title: "Make products", items: [["/pipeline", "Product Pipeline", KanbanSquare], ["/studio", "Design Studio", Palette], ["/mockups", "Mockup Studio", ImageIcon], ["/listings", "Listings", Tags]] },
+  { title: "Sell", items: [["/orders", "Orders", ShoppingBag], ["/customer-service", "Customer Service", MessageSquare], ["/marketing", "Marketing", Megaphone], ["/suppliers", "Suppliers", Factory]] },
+  { title: "Money and advice", items: [["/finance", "Finance", DollarSign], ["/analyst", "AI Business Analyst", ChartLine]] },
+  { title: "Control", items: [["/automations", "Automations", Workflow], ["/activity", "Activity Logs", Activity], ["/settings", "Settings", Settings]] },
 ];
-
-type Me = { user: Any; workspace: "live" | "simulation"; currency: string; mode: string; emergency_stop: boolean; live_actions_enabled: boolean; live_latch: boolean };
-const MeCtx = createContext<Me | null>(null);
-export const useMe = () => useContext(MeCtx)!;
+const PAGES = [HOME, ...GROUPS.flatMap((g) => g.items)].map(([href, label]) => ({ href, label }));
+const TABBAR: Nav[] = [["/", "Home", LayoutDashboard], ["/pipeline", "Products", KanbanSquare], ["/create", "Create", Plus], ["/orders", "Orders", ShoppingBag], ["/finance", "Money", DollarSign]];
 
 export function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
-  const [open, setOpen] = useState(false), [narrow, setNarrow] = useState(false), [ai, setAi] = useState(false);
+  const router = useRouter();
+  const [open, setOpen] = useState(false), [narrow, setNarrow] = useState(false), [ai, setAi] = useState(false), [find, setFind] = useState(false);
   const me = useApi<Me>("/auth/me");
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage is only available after mount
@@ -35,7 +38,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
   }, []);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- close the drawer after navigation
   useEffect(() => setOpen(false), [path]);
-  if (!me.data)
+  const first = !!me.data && !me.data.onboarded && me.data.user.role === "owner" && path !== "/welcome";
+  useEffect(() => { if (first) router.replace("/welcome"); }, [first, router]);
+  if (!me.data || first)
     return (
       <div className="flex min-h-dvh items-center justify-center p-6 text-center text-sm text-muted-foreground">
         {me.error ? <div className="space-y-3"><p>{me.error.message}</p><Button variant="outline" onClick={() => me.refetch()}>Try again</Button></div> : <Loader2 className="size-5 animate-spin" aria-label="Loading" />}
@@ -52,16 +57,17 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground"><Boxes className="size-4" /></span>
             <span className={cn("text-sm leading-tight font-semibold", narrow && "lg:hidden")}>Etsy AI<br />Commerce Manager</span>
           </div>
-          <nav aria-label="Main" className="flex-1 space-y-0.5 overflow-y-auto p-2">
-            {NAV.map(([href, label, Icon]) => {
-              const on = href === "/" ? path === "/" : path.startsWith(href) || (href === "/pipeline" && path.startsWith("/products"));
-              return (
-                <Link key={href} href={href} title={narrow ? label : undefined} aria-current={on ? "page" : undefined}
-                  className={cn("flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground", on && "bg-sidebar-accent font-medium text-foreground")}>
-                  <Icon className={cn("size-4 shrink-0", on && "text-primary")} /><span className={cn("truncate", narrow && "lg:sr-only")}>{label}</span>
-                </Link>
-              );
-            })}
+          <div className={cn("p-2 pb-0", narrow && "lg:px-2")}>
+            <Link href="/create" title={narrow ? "Create a product" : undefined} className="flex h-9 items-center justify-center gap-2 rounded-xl bg-primary text-sm font-medium text-primary-foreground hover:bg-primary/90"><Plus className="size-4" /><span className={cn(narrow && "lg:sr-only")}>Create a product</span></Link>
+          </div>
+          <nav aria-label="Main" className="flex-1 overflow-y-auto p-2">
+            <NavLink item={HOME} path={path} narrow={narrow} />
+            {GROUPS.map((g) => (
+              <div key={g.title} className="mt-3">
+                <p className={cn("px-2.5 pb-1 text-[11px] font-medium text-muted-foreground", narrow && "lg:sr-only")}>{g.title}</p>
+                {g.items.map((i) => <NavLink key={i[0]} item={i} path={path} narrow={narrow} />)}
+              </div>
+            ))}
           </nav>
           <div className="hidden border-t p-2 lg:block">
             <Button variant="ghost" size="sm" className="w-full justify-start" aria-label={narrow ? "Expand sidebar" : "Collapse sidebar"} onClick={() => { setNarrow(!narrow); try { localStorage.setItem("acm-narrow", narrow ? "0" : "1"); } catch { /* storage blocked */ } }}>
@@ -70,26 +76,43 @@ export function Shell({ children }: { children: React.ReactNode }) {
           </div>
         </aside>
         <div className="flex min-w-0 flex-1 flex-col">
-          <Top me={m} menu={() => setOpen(true)} ai={() => setAi(!ai)} />
+          <Top me={m} menu={() => setOpen(true)} ai={() => setAi(!ai)} find={() => setFind(true)} />
           <Banner me={m} />
           <main id="main" className="min-w-0 flex-1">{children}</main>
-          <footer className="border-t px-6 py-3 text-xs text-muted-foreground">The term “Etsy” is a trademark of Etsy, Inc. This application uses the Etsy API but is not endorsed or certified by Etsy, Inc.</footer>
+          <footer className="border-t px-6 py-3 pb-20 text-xs text-muted-foreground lg:pb-3">The term “Etsy” is a trademark of Etsy, Inc. This application uses the Etsy API but is not endorsed or certified by Etsy, Inc.</footer>
         </div>
         {ai && <Assistant close={() => setAi(false)} />}
+        <nav aria-label="Quick" className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
+          {TABBAR.map(([href, label, Icon]) => {
+            const on = href === "/" ? path === "/" : path.startsWith(href);
+            return <Link key={href} href={href} aria-current={on ? "page" : undefined} className={cn("flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px]", on ? "font-medium text-primary" : "text-muted-foreground")}><Icon className={cn("size-5", href === "/create" && "rounded-full bg-primary p-0.5 text-primary-foreground")} />{label}</Link>;
+          })}
+        </nav>
+        <SearchPalette open={find} setOpen={setFind} pages={PAGES} />
       </div>
     </MeCtx.Provider>
   );
 }
 
+function NavLink({ item: [href, label, Icon], path, narrow }: { item: Nav; path: string; narrow: boolean }) {
+  const on = href === "/" ? path === "/" : path.startsWith(href) || (href === "/pipeline" && path.startsWith("/products"));
+  return (
+    <Link href={href} title={narrow ? label : undefined} aria-current={on ? "page" : undefined}
+      className={cn("flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground", on && "bg-sidebar-accent font-medium text-foreground")}>
+      <Icon className={cn("size-4 shrink-0", on && "text-primary")} /><span className={cn("truncate", narrow && "lg:sr-only")}>{label}</span>
+    </Link>
+  );
+}
+
 function Banner({ me }: { me: Me }) {
   if (me.emergency_stop)
-    return <div role="alert" className="flex flex-wrap items-center gap-2 border-b border-red-700/40 bg-red-600/10 px-4 py-2 text-sm text-red-900 dark:text-red-200"><OctagonX className="size-4" /> Emergency stop is active. Scheduled jobs and external actions are paused. <Link className="font-medium underline" href="/automations">Manage</Link></div>;
+    return <div role="alert" className="flex flex-wrap items-center gap-2 border-b border-red-700/40 bg-red-600/10 px-4 py-2 text-sm text-red-900 dark:text-red-200"><OctagonX className="size-4" /> Emergency stop is active. Nothing can run or be sent until you resume. <Link className="font-medium underline" href="/automations">Resume</Link></div>;
   if (me.workspace === "simulation")
-    return <div className="flex flex-wrap items-center gap-2 border-b border-violet-700/30 bg-violet-600/8 px-4 py-1.5 text-xs text-violet-900 dark:text-violet-200"><FlaskConical className="size-3.5" /> Simulation workspace: no real shop, supplier or money is involved. <Link className="font-medium underline" href="/settings?tab=general">Switch workspace</Link></div>;
+    return <div className="flex flex-wrap items-center gap-2 border-b border-violet-700/30 bg-violet-600/8 px-4 py-1.5 text-xs text-violet-900 dark:text-violet-200"><FlaskConical className="size-3.5" /> Practice mode: nothing here is real, so feel free to try anything. <Link className="font-medium underline" href="/settings?tab=general">Switch to real</Link></div>;
   return null;
 }
 
-function Top({ me, menu, ai }: { me: Me; menu: () => void; ai: () => void }) {
+function Top({ me, menu, ai, find }: { me: Me; menu: () => void; ai: () => void; find: () => void }) {
   const { act } = useAct();
   const { resolvedTheme, setTheme } = useTheme();
   const qc = useQueryClient();
@@ -98,8 +121,8 @@ function Top({ me, menu, ai }: { me: Me; menu: () => void; ai: () => void }) {
   return (
     <div className="sticky top-0 z-20 flex h-14 items-center gap-1.5 border-b bg-background/90 px-3 backdrop-blur md:px-5">
       <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Open menu" onClick={menu}><Menu /></Button>
-      <Tag tone={me.workspace === "live" ? "good" : "sim"}>{me.workspace === "live" ? "Live workspace" : "Simulation"}</Tag>
-      <span className="hidden sm:inline"><Tag>{me.mode === "semi" ? "Semi-automatic" : me.mode === "autonomous" ? "Autonomous" : "Manual"}</Tag></span>
+      <Tag tone={me.workspace === "live" ? "good" : "sim"}>{me.workspace === "live" ? "Real shop" : "Practice"}</Tag>
+      <button onClick={find} className="ml-1 hidden h-8 items-center gap-2 rounded-lg border bg-card px-3 text-sm text-muted-foreground hover:text-foreground md:flex md:w-56 xl:w-72"><Search className="size-4" aria-hidden /><span className="flex-1 text-left">Search or jump to</span><kbd className="rounded border px-1.5 text-[11px]">Ctrl K</kbd></button>
       {jobs.data?.length > 0 && <Link href="/activity?tab=jobs" className="hidden md:inline"><Tag tone="info"><Loader2 className="animate-spin" /> {jobs.data.length} running</Tag></Link>}
       <div className="ml-auto flex items-center gap-1">
         {!me.emergency_stop && (
@@ -107,6 +130,8 @@ function Top({ me, menu, ai }: { me: Me; menu: () => void; ai: () => void }) {
             <OctagonX /> <span className="hidden sm:inline">Emergency stop</span>
           </Button>
         )}
+        <Button variant="ghost" size="icon" className="md:hidden" aria-label="Search" onClick={find}><Search /></Button>
+        <Button variant="outline" size="sm" className="hidden xl:inline-flex" aria-pressed={me.simple} title="Simple view hides rarely used controls" onClick={() => act("/guide/experience", { method: "PUT", body: { simple: !me.simple } }, { ok: me.simple ? "Full view: everything is shown" : "Simple view: rarely used controls are folded away" })}>{me.simple ? "Simple view" : "Full view"}</Button>
         <Button variant="outline" size="sm" onClick={ai}><Bot /> <span className="hidden sm:inline">Assistant</span></Button>
         <div className="relative">
           <Button variant="ghost" size="icon" aria-label={`Notifications, ${n.data?.unread ?? 0} unread`} aria-expanded={bell} onClick={async () => { setBell(!bell); if (!bell && n.data?.unread) { await api("/notifications/read", { method: "POST" }); qc.invalidateQueries({ queryKey: ["/notifications"] }); } }}>
@@ -165,7 +190,7 @@ function Assistant({ close }: { close: () => void }) {
     setBusy(false);
   };
   return (
-    <aside aria-label="Business assistant" className="fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l bg-background sm:w-96 xl:sticky xl:top-0 xl:h-dvh">
+    <aside aria-label="Business assistant" className="fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l bg-background sm:w-96 xl:sticky xl:top-0 xl:h-dvh">
       <div className="flex h-14 shrink-0 items-center gap-2 border-b px-4"><Bot className="size-4 text-primary" /><span className="text-sm font-semibold">Assistant</span><Button className="ml-auto" variant="ghost" size="icon-sm" aria-label="Close assistant" onClick={close}><X /></Button></div>
       <div className="flex-1 space-y-3 overflow-y-auto p-4">
         {msgs.length === 0 && (

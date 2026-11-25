@@ -5,7 +5,7 @@ import { ExternalLink, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useAct } from "@/components/act";
 import { Async, Check, Field, Go, Page, Panel, Pick, Status, Tag, useApi, useTab } from "@/components/kit";
-import { useMe } from "@/components/shell";
+import { useMe } from "@/components/me";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -20,7 +20,7 @@ export default function Settings() {
   const [tab, setTab] = useTab("general");
   const q = useApi("/settings");
   return (
-    <Page title="Settings" sub="Keys are encrypted on the server and are never shown again after saving.">
+    <Page title="Settings" sub="Keys are stored encrypted and never shown again.">
       <Tabs value={tab} onValueChange={(v) => setTab(String(v))}>
         <div className="overflow-x-auto"><TabsList>{TABS.map(([k, l]) => <TabsTrigger key={k} value={k}>{l}</TabsTrigger>)}</TabsList></div>
         <TabsContent value="general" className="mt-4"><Async q={q}>{(d) => <General key={JSON.stringify(d.general)} v={d.general} />}</Async></TabsContent>
@@ -45,17 +45,19 @@ function useSection(section: string, v: Any) {
 }
 
 function General({ v }: { v: Any }) {
+  const { act } = useAct();
   const { f, setF, set, save } = useSection("general", v);
   return (
     <Panel title="Business" className="max-w-3xl" actions={<Go size="sm" run={() => save()}>Save</Go>}>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Workspace" hint="Simulation and live data are kept apart and never added together." className="sm:col-span-2"><Pick value={f.workspace} onChange={set("workspace")} options={[["simulation", "Simulation (practice)"], ["live", "Live business"]]} /></Field>
+        <Field label="Workspace" hint="Practice and real figures are kept apart and never mixed." className="sm:col-span-2"><Pick value={f.workspace} onChange={set("workspace")} options={[["simulation", "Practice (nothing is real)"], ["live", "My real shop"]]} /></Field>
         <Field label="Seller country"><Input value={f.seller_country} maxLength={2} onChange={set("seller_country")} /></Field><Field label="Reporting currency"><Pick value={f.reporting_currency} onChange={set("reporting_currency")} options={CUR} /></Field>
         <Field label="Listing currency"><Pick value={f.listing_currency} onChange={set("listing_currency")} options={CUR} /></Field><Field label="Payout currency" hint="Etsy adds a conversion fee when it differs from the listing currency"><Pick value={f.payout_currency} onChange={set("payout_currency")} options={CUR} /></Field>
         <Field label={`Working capital (${f.reporting_currency})`} hint="Cash you can spend on production today"><Input inputMode="decimal" value={f.working_capital} onChange={set("working_capital")} /></Field><Field label="Payout delay (days)" hint="Check your Etsy payment schedule"><Input inputMode="numeric" value={f.payout_delay_days} onChange={set("payout_delay_days")} /></Field>
         <Field label="Payment reserve %" hint="If Etsy holds back part of your sales"><Input inputMode="decimal" value={f.payout_reserve_percent} onChange={set("payout_reserve_percent")} /></Field><Field label="Keep buyer data for (days)" hint="Names, addresses and messages of finished orders are then erased"><Input inputMode="numeric" value={f.buyer_data_retention_days} onChange={set("buyer_data_retention_days")} /></Field><Field label="Brand voice"><Input value={f.brand_voice} onChange={set("brand_voice")} /></Field>
         <Field label="Shop policies" hint="Used as facts in customer replies" className="sm:col-span-2"><Textarea rows={5} value={f.shop_policies} onChange={(e) => setF({ ...f, shop_policies: e.target.value })} /></Field>
       </div>
+      {v.workspace === "simulation" && <div className="mt-5 flex flex-wrap items-center gap-3 border-t pt-4"><div className="min-w-0 flex-1"><p className="text-sm font-medium">Start practice over</p><p className="text-sm text-muted-foreground">Deletes every practice product, order, idea, supplier price and market file. Real shop data is not touched.</p></div><Go variant="outline" run={() => act("/guide/clear-practice", { method: "POST" }, { ok: "Practice mode is empty", confirm: { title: "Delete all practice data?", message: "This includes designs you made and market files you imported in practice mode. It cannot be undone.", confirm: "Delete practice data", danger: true } })}>Clear practice data</Go></div>}
     </Panel>
   );
 }

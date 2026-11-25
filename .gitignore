@@ -4,6 +4,7 @@
 *.pem
 node_modules/
 .next/
+.next-e2e/
 out/
 .venv/
 __pycache__/

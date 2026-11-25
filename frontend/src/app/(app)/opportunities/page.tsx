@@ -1,15 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Bookmark, Check as CheckIcon, Plus, RefreshCw, Sparkles, X } from "lucide-react";
 import { useAct } from "@/components/act";
+import { Help, More, Tip } from "@/components/friendly";
 import { Async, Bar, Conf, Empty, Field, Go, KV, Nature, Page, Panel, Pick, Status, Tag, useApi } from "@/components/kit";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Any, human, money, num, when } from "@/lib/api";
+import { verdict } from "@/lib/words";
 
 const MODEL: Record<string, string> = { pod: "Print on demand", digital: "Digital", craft_supply: "Craft supply" };
 
@@ -17,22 +19,23 @@ export default function Opportunities() {
   const [status, setStatus] = useState("open"), [model, setModel] = useState(""), [elig, setElig] = useState("");
   const q = useApi(`/opportunities?model=${model}${status && status !== "open" ? `&status=${status}` : ""}${elig ? `&eligible=${elig}` : ""}`);
   const [gen, setGen] = useState(false), [edit, setEdit] = useState<Any | null>(null);
-  const [view, setView] = useState<string | null>(null);
+  const sp = useSearchParams();
+  const [view, setView] = useState<string | null>(sp.get("open"));
   const { act } = useAct();
   const rows = (q.data ?? []).filter((o: Any) => status !== "open" || ["new", "saved"].includes(o.status));
   return (
-    <Page title="Product Opportunities" sub="Scores use only recorded evidence. A missing component counts as zero, so an unknown idea cannot rank highly. IP, policy and profitability are mandatory gates."
+    <Page title="Product Opportunities" sub={<>Pick the ideas you like. The score uses only data on record. <Help k="score" /></>}
       actions={<>
-        <Go variant="outline" run={() => act("/opportunities/rescore", { method: "POST" }, { ok: "Rescored with current data" })}><RefreshCw /> Rescore</Go>
-        <Button variant="outline" onClick={() => setEdit({})}><Plus /> Add idea</Button>
-        <Button onClick={() => setGen(true)}><Sparkles /> Generate</Button>
+        <Go variant="ghost" run={() => act("/opportunities/rescore", { method: "POST" }, { ok: "Rescored with current data" })}><RefreshCw /> Rescore</Go>
+        <Button variant="outline" onClick={() => setEdit({})}><Plus /> My own idea</Button>
+        <Button onClick={() => setGen(true)}><Sparkles /> Find ideas</Button>
       </>}>
       <div className="flex flex-wrap gap-2">
         <Pick label="Status" className="w-40" value={status} onChange={setStatus} options={[["open", "Awaiting decision"], ["saved", "Saved"], ["approved", "Approved"], ["rejected", "Rejected"], ["", "All"]]} />
         <Pick label="Business model" className="w-44" value={model} onChange={setModel} options={[["", "All models"], ...Object.entries(MODEL) as [string, string][]]} />
         <Pick label="Eligibility" className="w-44" value={elig} onChange={setElig} options={[["", "Any eligibility"], ["true", "Passes all gates"], ["false", "Fails a gate"]]} />
       </div>
-      <Async q={q}>{() => rows.length === 0 ? <Panel><Empty title="No opportunities here" action={<Button size="sm" onClick={() => setGen(true)}>Generate from research</Button>}>Generation uses your imported market data. You can also add an idea of your own.</Empty></Panel> : (
+      <Async q={q}>{() => rows.length === 0 ? <Panel><Empty title="No ideas here yet" icon={Sparkles} action={<Button onClick={() => setGen(true)}>Find ideas</Button>}>The app looks through your market data and suggests products. You can also add an idea of your own.</Empty></Panel> : (
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{rows.map((o: Any) => <Card key={o.id} o={o} open={() => setView(o.id)} />)}</div>
       )}</Async>
       {gen && <Generate close={() => setGen(false)} />}
@@ -43,7 +46,7 @@ export default function Opportunities() {
 }
 
 function Card({ o, open }: { o: Any; open: () => void }) {
-  const e = o.economics;
+  const e = o.economics, vd = verdict(o);
   return (
     <button onClick={open} className="flex flex-col gap-3 rounded-xl border bg-card p-4 text-left transition-colors hover:border-foreground/25 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
       <div className="flex items-start justify-between gap-3">
@@ -52,14 +55,15 @@ function Card({ o, open }: { o: Any; open: () => void }) {
       </div>
       <Bar v={Number(o.score)} />
       <div className="flex flex-wrap gap-1.5">
-        {o.eligible ? <Status v="pass" label="Gates passed" /> : <Status v="fail" label={`Fails: ${o.filters.find((f: Any) => f.status === "fail")?.name}`} />}
-        <Tag tone={o.scoring.coverage_percent < 60 ? "warn" : "mute"}>{o.scoring.coverage_percent}% evidence</Tag>
+        <Tag tone={vd.tone}>{vd.label}</Tag>
+        <Tag tone={o.scoring.coverage_percent < 60 ? "warn" : "mute"}>{o.scoring.coverage_percent}% of data available</Tag>
         {o.inputs.simulated && <Nature v="simulated" />}
         {o.status !== "new" && <Status v={o.status} />}
       </div>
-      <div className="grid grid-cols-3 gap-2 border-t pt-3 text-xs">
+      <p className="line-clamp-2 text-xs text-muted-foreground">{vd.tip}</p>
+      <div className="mt-auto grid grid-cols-3 gap-2 border-t pt-3 text-xs">
         <div><div className="text-muted-foreground">Price</div><div className="font-medium tabular-nums">{money(o.inputs.price, e.currency)}</div></div>
-        <div><div className="text-muted-foreground">Profit</div><div className="font-medium tabular-nums">{money(e.contribution_profit, e.currency)}</div></div>
+        <div><div className="text-muted-foreground">You keep</div><div className="font-medium tabular-nums">{money(e.contribution_profit, e.currency)}</div></div>
         <div><div className="text-muted-foreground">Margin</div><div className="font-medium tabular-nums">{e.margin_percent != null ? `${e.margin_percent}%` : "—"}</div></div>
       </div>
     </button>
@@ -70,9 +74,9 @@ function Detail({ o, close, edit }: { o: Any; close: () => void; edit: (o: Any) 
   const { act } = useAct();
   const router = useRouter();
   if (!o) return null;
-  const e = o.economics, m = (v: Any) => money(v, e.currency);
+  const e = o.economics, m = (v: Any) => money(v, e.currency), vd = verdict(o);
   const decide = async (s: string) => {
-    const r = await act(`/opportunities/${o.id}/decide?status=${s}`, { method: "POST" }, { ok: s === "approved" ? "Approved. Product created" : human(s) });
+    const r = await act(`/opportunities/${o.id}/decide?status=${s}`, { method: "POST" }, { ok: s === "approved" ? "Product created" : human(s) });
     if (r) { close(); if (r.product) router.push(`/products/${r.product.id}`); }
   };
   return (
@@ -81,7 +85,10 @@ function Detail({ o, close, edit }: { o: Any; close: () => void; edit: (o: Any) 
         <DialogHeader><DialogTitle className="pr-8">{o.name}</DialogTitle></DialogHeader>
         <div className="flex flex-wrap gap-1.5"><Tag>{MODEL[o.business_model]}</Tag><Tag>{o.category || human(o.product_type)}</Tag><Conf v={o.scoring.confidence} />{o.scoring.competition_level && <Tag>{human(o.scoring.competition_level)} competition</Tag>}{o.origin === "ai" && <Tag tone={o.inputs.simulated ? "sim" : "info"}>{o.inputs.generated_by}</Tag>}</div>
         {o.concept && <p className="text-sm">{o.concept}</p>}
-        <div className="grid gap-4 md:grid-cols-2">
+        <Tip><span className="font-semibold">{vd.label}.</span> {vd.tip}</Tip>
+        {e.revenue && !o.inputs.price_circular && <div className="grid grid-cols-3 gap-3 rounded-xl border p-3 text-center"><div><p className="text-xs text-muted-foreground">Price</p><p className="text-lg font-semibold">{m(o.inputs.price)}</p></div><div><p className="text-xs text-muted-foreground">You keep</p><p className="text-lg font-semibold">{m(e.contribution_profit)}</p></div><div><p className="text-xs text-muted-foreground">Margin</p><p className="text-lg font-semibold">{e.margin_percent}%</p></div></div>}
+        {o.inputs.price_circular && o.status !== "approved" && <QuickPrice o={o} hint={m(o.inputs.price)} />}
+        <More label="How this was worked out"><div className="grid gap-4 pt-1 md:grid-cols-2">
           <section>
             <h3 className="mb-2 text-sm font-semibold">Score {num(o.score, 1)} <span className="font-normal text-muted-foreground">(up to {o.scoring.upper_bound} if every gap were filled perfectly)</span></h3>
             <div className="space-y-2.5">{o.scoring.components?.map((c: Any) => (
@@ -102,9 +109,9 @@ function Detail({ o, close, edit }: { o: Any; close: () => void; edit: (o: Any) 
               <p className="text-xs text-muted-foreground">Costs: {o.inputs.cost_detail || (o.business_model === "digital" ? "no production cost" : o.inputs.cost_source)}.{e.unverified_fees?.length > 0 && ` Confirm before live use: ${e.unverified_fees.join(", ")}.`}</p>
             </> : <p className="text-sm text-muted-foreground">Not available yet. Add costs, or check exchange rates in Finance.</p>}
           </section>
-        </div>
+        </div></More>
         <section>
-          <h3 className="mb-2 text-sm font-semibold">Mandatory gates</h3>
+          <h3 className="mb-2 flex items-center gap-1.5 text-sm font-semibold">Must-pass checks <Help k="gates" /></h3>
           <ul className="space-y-1.5 text-sm">{o.filters.map((f: Any) => <li key={f.name} className="flex items-start gap-2"><span className="shrink-0"><Status v={f.status} /></span><span><span className="font-medium">{f.name}.</span> <span className="text-muted-foreground">{f.message}</span></span></li>)}</ul>
         </section>
         <section className="grid gap-3 text-sm md:grid-cols-2">
@@ -119,11 +126,22 @@ function Detail({ o, close, edit }: { o: Any; close: () => void; edit: (o: Any) 
             <Button variant="outline" onClick={() => edit(o)}>Edit</Button>
             <Go variant="outline" run={() => decide("rejected")}><X /> Reject</Go>
             <Go variant="outline" run={() => decide("saved")}><Bookmark /> Save</Go>
-            <Go disabled={!o.eligible} run={() => decide("approved")}><CheckIcon /> Approve</Go>
+            <Go disabled={!o.eligible} run={() => decide("approved")}><CheckIcon /> Make this product</Go>
           </div>
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+function QuickPrice({ o, hint }: { o: Any; hint: string }) {
+  const { act } = useAct();
+  const [v, setV] = useState("");
+  return (
+    <div className="flex flex-wrap items-end gap-3 rounded-xl border p-3">
+      <Field label="What would you charge?" hint={`You would need about ${hint} for a healthy profit.`} className="flex-1"><Input inputMode="decimal" value={v} onChange={(e) => setV(e.target.value)} /></Field>
+      <Go disabled={!Number(v)} run={() => act(`/opportunities/${o.id}`, { method: "PUT", body: { name: o.name, product_type: o.product_type, audience: o.audience, keywords: o.keywords, concept: o.concept, differentiation: o.differentiation, risks: o.risks, price: Number(v) } }, { ok: "Price saved" })}>Check</Go>
+    </div>
   );
 }
 
@@ -133,11 +151,11 @@ function Generate({ close }: { close: () => void }) {
   return (
     <Dialog open onOpenChange={(x) => !x && close()}>
       <DialogContent>
-        <DialogHeader><DialogTitle>Generate opportunities</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle>Find product ideas</DialogTitle></DialogHeader>
         <Field label="Ideas"><Pick value={count} onChange={setCount} options={["3", "5", "8", "10"]} /></Field>
         <Field label="Limit to keywords containing" hint="Optional"><Input value={niche} onChange={(e) => setNiche(e.target.value)} /></Field>
         <p className="text-xs text-muted-foreground">The model sees only your imported evidence and may not add numbers. A local model can take several minutes.</p>
-        <Go run={async () => { close(); await act("/opportunities/generate", { body: { count: Number(count), niche } }, { ok: "Opportunities generated" }); }}><Sparkles /> Generate</Go>
+        <Go run={async () => { close(); await act("/opportunities/generate", { body: { count: Number(count), niche } }, { ok: "New ideas are ready" }); }}><Sparkles /> Find ideas</Go>
       </DialogContent>
     </Dialog>
   );

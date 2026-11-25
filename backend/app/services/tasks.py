@@ -107,6 +107,12 @@ def _listing(ctx: JobContext):
     return {"listings": [x.id for x in out]}
 
 
+@handler("product.prepare")
+def _prepare(ctx: JobContext):
+    from . import guide
+    return guide.prepare(ctx.db, ctx.db.get(Product, ctx.job.entity_id), ctx.step, bool(ctx.params.get("confirmed")))
+
+
 # ---- operations ----------------------------------------------------------------------------------
 @handler("orders.sync")
 def _sync(ctx: JobContext):

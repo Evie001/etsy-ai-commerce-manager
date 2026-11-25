@@ -92,8 +92,13 @@ class AiRouting(BaseModel):
     allow_simulated: bool = False  # only honoured in the simulation workspace
 
 
+class Experience(BaseModel):
+    onboarded: bool = False
+    simple: bool = True  # hides rarely used controls until asked for
+
+
 SECTIONS: dict[str, type[BaseModel]] = {
-    "general": General, "scoring": Scoring, "preferences": Preferences, "automation": Automation, "ai": AiRouting}
+    "experience": Experience, "general": General, "scoring": Scoring, "preferences": Preferences, "automation": Automation, "ai": AiRouting}
 
 
 def load[T: BaseModel](db: Session, cls: type[T]) -> T:

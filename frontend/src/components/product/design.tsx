@@ -15,7 +15,7 @@ export function DesignTab({ p }: { p: Any }) {
   const [f, setF] = useState({ name: "", brief: "" });
   if (!p.designs.length)
     return (
-      <Panel title="Start a design" className="max-w-xl">
+      <Panel title="Start a design" sub="Give it a name. You then choose words, AI or your own picture." className="max-w-xl">
         <div className="space-y-3">
           <Field label="Design name"><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
           <Field label="Your creative direction" hint="Style, mood, wording, what must and must not appear. You stay the designer."><Textarea rows={4} value={f.brief} onChange={(e) => setF({ ...f, brief: e.target.value })} /></Field>
@@ -63,8 +63,8 @@ function Design({ d, p }: { d: Any; p: Any }) {
               <span className="inline-flex items-center gap-1"><input aria-label="Ink colour" type="color" value={color} onChange={(e) => setColor(e.target.value)} className="h-6 w-8 rounded border" /><Go size="xs" variant="outline" run={() => edit("recolor", { color })}>One colour</Go></span>
             </div>
           </Panel>
-          <Panel title="Your decision">
-            <Field label="What did you contribute creatively?" hint={`At least ${p.min_contribution} characters (${note.trim().length}). Etsy prohibits fully automated AI listings, so this is required and kept on record.`}><Textarea rows={4} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+          <Panel title="Happy with it?">
+            <Field label="What was your creative part?" hint={`${note.trim().length} of ${p.min_contribution} characters. Etsy does not allow products made entirely by a machine.`}><Textarea rows={4} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
             <div className="mt-3 flex gap-2">
               <Go disabled={note.trim().length < p.min_contribution || v.validation.status === "fail"} run={() => act(`/designs/${d.id}/decide`, { body: { status: "approved", version_id: v.id, contribution: note } }, { ok: `Version ${v.number} approved` })}><CheckIcon /> Approve v{v.number}</Go>
               <Go variant="outline" run={() => act(`/designs/${d.id}/decide`, { body: { status: "rejected" } }, { ok: "Rejected" })}>Reject</Go>

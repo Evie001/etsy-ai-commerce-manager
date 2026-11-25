@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { useAct } from "@/components/act";
 import { Async, DataTable, Empty, Field, Go, Nature, Page, Panel, Pick, Status, Tag, useApi, useTab } from "@/components/kit";
-import { useMe } from "@/components/shell";
+import { useMe } from "@/components/me";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";

@@ -21,6 +21,7 @@ try {
   Pop-Location
   Push-Location (Join-Path $root 'frontend')
   $env:API_URL = 'http://127.0.0.1:8010'
+  $env:NEXT_DIST_DIR = '.next-e2e'
   npx next build | Select-Object -Last 2
   $procs += Start-Process node -ArgumentList 'node_modules/next/dist/bin/next', 'start', '-p', '3010', '-H', '127.0.0.1' -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $env:TEMP 'acm-e2e-web.log') -RedirectStandardError (Join-Path $env:TEMP 'acm-e2e-web.err.log')
   for ($i = 0; $i -lt 60; $i++) { try { Invoke-WebRequest -UseBasicParsing http://127.0.0.1:3010/api/health -TimeoutSec 3 | Out-Null; break } catch { Start-Sleep 1 } }

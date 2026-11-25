@@ -58,9 +58,26 @@ test("first run creates the owner account", async () => {
   await page.getByLabel("Password").fill(PW);
   await shot(page, "01-setup");
   await page.getByRole("button", { name: "Create account" }).click();
-  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
-  await expect(page.getByText("Simulation workspace")).toBeVisible();
-  await shot(page, "02-overview-empty");
+  // First sign-in opens the guided setup.
+  await expect(page).toHaveURL(/welcome/);
+  await expect(page.getByRole("heading", { name: /Welcome, Owner/ })).toBeVisible();
+  await shot(page, "02a-welcome");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByText("Type it myself").click();
+  await page.getByLabel("Dirhams for one dollar").fill("10");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("1 USD = 10.00 MAD")).toBeVisible();
+  await page.getByLabel("Cash for making products").fill("800");
+  await shot(page, "02b-welcome-money");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("button", { name: /No AI for now/ })).toBeVisible();
+  await shot(page, "02c-welcome-ai");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: /Take me to the home page/ }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Good");
+  await expect(page.getByText("Practice mode")).toBeVisible();
+  await expect(page.getByText("Do this first")).toBeVisible();
+  await shot(page, "02-home-empty");
 });
 
 test("every page loads", async () => {
@@ -73,10 +90,7 @@ test("every page loads", async () => {
 
 test("configure finance and AI", async () => {
   await page.goto("/finance?tab=fx");
-  await page.getByLabel("Rate", { exact: true }).fill("10");
-  await page.getByLabel("Source").fill("Test value");
-  await page.getByRole("button", { name: "Save rate" }).click();
-  await expect(page.getByText("1 USD = 10 MAD")).toBeVisible();
+  await expect(page.getByText("1 USD = 10 MAD")).toBeVisible(); // saved by the guided setup
   await page.goto("/settings?tab=ai");
   await page.getByLabel(/Use simulated AI/).check();
   await page.getByRole("button", { name: "Save routing" }).click();
@@ -86,7 +100,7 @@ test("configure finance and AI", async () => {
   const s = await page.evaluate(() => fetch("/api/settings").then((r) => r.json()));
   const tiers = Object.fromEntries(Object.entries(s.ai.tiers as Record<string, string[]>).map(([k, v]) => [k, v.filter((m) => !m.startsWith("ollama/"))]));
   await csrfPost(page, "/api/settings/ai", { tiers }, "PUT");
-  await csrfPost(page, "/api/settings/general", { working_capital: 800 }, "PUT");
+  expect(Number(s.general.working_capital)).toBe(800);
 });
 
 test("import research and view it", async () => {
@@ -122,19 +136,18 @@ test("add a supplier offer", async () => {
 
 test("generate, inspect and approve an opportunity", async () => {
   await page.goto("/opportunities");
-  await page.getByRole("button", { name: "Generate", exact: true }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Generate" }).click();
+  await page.getByRole("button", { name: "Find ideas" }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name: "Find ideas" }).click();
   await expect(page.getByText("[Simulated]").first()).toBeVisible({ timeout: 30_000 });
   await shot(page, "06-opportunities");
   await page.getByRole("button", { name: /T-shirt/ }).click();
-  await expect(page.getByRole("heading", { name: "Mandatory gates" })).toBeVisible();
-  await expect(page.getByRole("dialog").getByRole("button", { name: "Approve" })).toBeDisabled(); // no justified price yet
-  await page.getByRole("button", { name: "Edit" }).click();
-  await page.getByLabel("Selling price").fill("29");
-  await page.getByRole("button", { name: "Save and score" }).click();
-  await page.getByRole("button", { name: /T-shirt/ }).click();
+  await expect(page.getByRole("dialog").getByText("Needs a price.")).toBeVisible();
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Make this product" })).toBeDisabled(); // no justified price yet
+  await page.getByLabel("What would you charge?").fill("29");
+  await page.getByRole("dialog").getByRole("button", { name: "Check", exact: true }).click();
+  await expect(page.getByRole("dialog").getByText("You keep").first()).toBeVisible();
   await shot(page, "07-opportunity");
-  await page.getByRole("dialog").getByRole("button", { name: "Approve" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Make this product" }).click();
   await expect(page).toHaveURL(/\/products\//);
 });
 
@@ -151,13 +164,13 @@ test("design, approve and mock up", async () => {
   await d.getByRole("button", { name: "Create version" }).click();
   await expect(page.getByText("Print check: Pass").first()).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("button", { name: "Approve v1" })).toBeDisabled();
-  await page.getByLabel("What did you contribute creatively?").fill(CONTRIB);
+  await page.getByLabel("What was your creative part?").fill(CONTRIB);
   await page.getByRole("button", { name: "Approve v1" }).click();
   await expect(page.getByText("Version 1 approved")).toBeVisible();
   await shot(page, "08-design");
 
-  await page.getByRole("tab", { name: "Images" }).click();
-  await page.getByRole("button", { name: "Create image" }).click();
+  await page.getByRole("tab", { name: "Pictures" }).click();
+  await page.getByRole("button", { name: "Draw a picture" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Create" }).click();
   await expect(page.getByRole("listitem").getByText("Drawn illustration")).toBeVisible({ timeout: 30_000 });
   await page.getByRole("button", { name: "Upload photo or mockup" }).click();
@@ -172,19 +185,19 @@ test("design, approve and mock up", async () => {
 });
 
 test("write, check, approve and export the listing", async () => {
-  await page.getByRole("tab", { name: "Listing & approval" }).click();
-  await page.getByRole("button", { name: "From recorded facts" }).click();
-  await expect(page.getByText("Variant 2").first()).toBeVisible({ timeout: 30_000 });
-  await page.getByRole("button", { name: "Run compliance" }).click();
-  await expect(page.getByText(/Needs your review|No issues found/).first()).toBeVisible();
+  await page.getByRole("tab", { name: "Listing and approval" }).click();
+  await page.getByRole("button", { name: "Write from my details" }).click();
+  await expect(page.getByText("Version 2").first()).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("button", { name: /Check Etsy/ }).click();
+  await expect(page.getByText(/A few things to check|No problems found/).first()).toBeVisible();
   await shot(page, "10-listing");
   await page.getByRole("button", { name: "Approve", exact: true }).click();
   await page.getByRole("button", { name: /I have reviewed these/ }).click();
   await expect(page.getByText(/Approved by owner@example.com/).first()).toBeVisible();
   const dl = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Export ZIP" }).click();
+  await page.getByRole("button", { name: "Download everything" }).click();
   expect((await dl).suggestedFilename()).toMatch(/^ACM-.*\.zip$/);
-  await page.getByRole("button", { name: "Create simulated Etsy draft" }).click();
+  await page.getByRole("button", { name: "Create practice Etsy draft" }).click();
   await page.getByRole("button", { name: "Publish", exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Publish", exact: true }).click();
   await expect(page.getByText(/Etsy listing SIM-/).first()).toBeVisible();
@@ -196,23 +209,23 @@ test("write, check, approve and export the listing", async () => {
 test("simulate orders and fulfil one", async () => {
   await page.goto("/orders");
   for (let i = 0; i < 2; i++) {
-    await page.getByRole("button", { name: "Simulate 10 orders" }).click();
-    await expect(page.getByText("Simulated orders created").last()).toBeVisible({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Add 10 practice orders" }).click();
+    await expect(page.getByText("Practice orders added").last()).toBeVisible({ timeout: 30_000 });
     await page.waitForTimeout(500);
   }
   await page.getByRole("row").nth(1).click();
   const d = page.getByRole("dialog");
-  await d.getByRole("button", { name: "Prepare" }).click();
-  await d.getByRole("button", { name: "Submit to supplier" }).click();
+  await d.getByRole("button", { name: "Check this order" }).click();
+  await d.getByRole("button", { name: "Send to supplier" }).click();
   await page.getByRole("button", { name: "Order production" }).click();
-  await expect(d.getByText("In production").first()).toBeVisible();
+  await expect(d.getByText("Being made").first()).toBeVisible();
   await shot(page, "12-order");
   await page.keyboard.press("Escape");
 });
 
 test("analytics, automations and emergency stop", async () => {
   await page.goto("/");
-  await expect(page.getByText("Simulated").first()).toBeVisible();
+  await expect(page.getByText("Practice").first()).toBeVisible();
   await shot(page, "13-overview");
   await page.goto("/finance");
   await shot(page, "14-finance");
@@ -228,7 +241,7 @@ test("analytics, automations and emergency stop", async () => {
   await shot(page, "18-automations");
   await page.getByRole("button", { name: "Stop now" }).click();
   await expect(page.getByText("Emergency stop is active").first()).toBeVisible();
-  await page.getByRole("button", { name: "Resume" }).click();
+  await page.getByRole("button", { name: "Resume" }).first().click();
   await page.getByRole("dialog").getByRole("button", { name: "Resume" }).click();
   await expect(page.getByRole("button", { name: "Stop now" })).toBeVisible();
   await page.goto("/activity");
@@ -250,7 +263,7 @@ test("dark mode and small screens have no horizontal overflow", async () => {
   await page.goto("/");
   await shot(page, "21-mobile");
   await page.getByRole("button", { name: "Open menu" }).click();
-  await expect(page.getByRole("link", { name: "Settings" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" })).toBeVisible();
 });
 
 test("sign out ends the session", async () => {

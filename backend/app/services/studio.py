@@ -193,7 +193,7 @@ def make_mockup(db: Session, p: Product, kind: str, params: dict[str, Any]) -> P
     if kind == "illustration":
         c = str(params.get("color", "#ffffff"))
         data = imaging.illustrate(t.mockup, art, c, str(params.get("backdrop", "#e9ecef")))
-        label = f"Illustration on {c}"
+        label = "Shown on the product"
     elif kind == "flat":
         data, label = imaging.illustrate("flat", art, backdrop=str(params.get("backdrop", "#ffffff"))), "Design preview"
     elif kind == "closeup":

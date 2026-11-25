@@ -19,7 +19,8 @@ const csp = [
 ].join("; ");
 
 const nextConfig: NextConfig = {
-  output: "standalone",
+  output: process.env.NEXT_STANDALONE ? "standalone" : undefined, // Docker image only
+  distDir: process.env.NEXT_DIST_DIR ?? ".next", // browser tests build elsewhere so they never disturb a running app
   poweredByHeader: false,
   turbopack: {
     root: __dirname,

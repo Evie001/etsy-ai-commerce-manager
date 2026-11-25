@@ -2,11 +2,13 @@
 
 /** Runs API actions: toasts, background-job tracking, and the confirmation round-trip the backend asks for. */
 import { createContext, useCallback, useContext, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Any, api, ApiError, Req } from "@/lib/api";
+import { ERRORS } from "@/lib/words";
 
 type Ask = { title: string; message: string; list?: string[]; confirm: string; danger?: boolean };
 type Opts = { ok?: string; confirm?: Ask; quiet?: boolean };
@@ -26,6 +28,23 @@ const isJob = (x: Any) => x && typeof x === "object" && "kind" in x && "progress
 
 export function ActProvider({ children }: { children: React.ReactNode }) {
   const qc = useQueryClient();
+  const router = useRouter();
+  const explain = useCallback((code: string, message: string) => {
+    const e = ERRORS[code];
+    const fix = e?.fix;
+    toast.error(e?.text ?? message, {
+      description: e?.text && message && !["internal", "offline"].includes(code) && message !== e.text ? message : undefined,
+      duration: fix ? 12000 : 7000,
+      action: fix ? { label: fix.label, onClick: async () => {
+        if (fix.href) return router.push(fix.href.startsWith("?") ? location.pathname + fix.href : fix.href);
+        try {
+          const r = await api("/finance/fx/auto", { method: "POST" });
+          await qc.invalidateQueries();
+          toast.success(`Rate saved: 1 USD = ${r.usd_mad.toFixed(2)} MAD. Please try again.`);
+        } catch (x) { toast.error((x as ApiError).message); }
+      } } : undefined,
+    });
+  }, [qc, router]);
   const [dlg, setDlg] = useState<Ask | null>(null);
   const done = useRef<((v: boolean) => void) | null>(null);
 
@@ -67,7 +86,7 @@ export function ActProvider({ children }: { children: React.ReactNode }) {
               details = j.result?.details;
               if (!CONFIRM[code]) {
                 await qc.invalidateQueries();
-                toast.error(message || "The job did not finish");
+                explain(code, message || "It did not finish");
                 return null;
               }
             }
@@ -84,7 +103,9 @@ export function ActProvider({ children }: { children: React.ReactNode }) {
           message = err.message;
           details = err.details;
           if (!CONFIRM[code]) {
-            if (!opts.quiet) toast.error(message, { duration: 7000 });
+            const problems = Array.isArray(details) ? details.map((f: Any) => (typeof f === "string" ? f : f?.message)).filter(Boolean) : [];
+            if (!opts.quiet && problems.length && ["compliance_failed", "order_issues", "preflight", "filters_failed"].includes(code)) await ask({ title: "Almost there. Please fix this first", message: "Nothing was sent.", list: problems, confirm: "OK" });
+            else if (!opts.quiet) explain(code, message);
             await qc.invalidateQueries();
             return null;
           }
@@ -96,7 +117,7 @@ export function ActProvider({ children }: { children: React.ReactNode }) {
       }
       return null;
     },
-    [ask, qc],
+    [ask, qc, explain],
   );
 
   return (

@@ -379,6 +379,11 @@ def closeup(art: bytes, bg: str = "#ffffff") -> bytes:
     a = open_image(art).convert("RGBA")
     bbox = a.getchannel("A").getbbox() or (0, 0, *a.size)
     a = a.crop(bbox)
+    if max(a.size) > min(a.size) * 1.6:  # a long line of text: a square crop would cut words in half
+        a.thumbnail((int(S2 * 0.94), int(S2 * 0.94)), Image.Resampling.LANCZOS) if max(a.size) > S2 * 0.94 else None
+        out = Image.new("RGBA", (S2, S2), (*color(bg, "#ffffff"), 255))
+        out.alpha_composite(a, ((S2 - a.width) // 2, (S2 - a.height) // 2))
+        return to_jpeg(out)
     side = int(min(a.size) * 0.72)
     x, y = (a.width - side) // 2, (a.height - side) // 2
     c = a.crop((x, y, x + side, y + side)).resize((S2, S2), Image.Resampling.LANCZOS)

@@ -108,15 +108,18 @@ reg("info", Clock, "queued", "running", "new", "in_production", "submitted", "su
 export function Status({ v, label }: { v?: string | null; label?: string }) {
   if (!v) return null;
   const [tone, Icon] = STATUS[v] ?? ["mute", Clock];
-  return <Tag tone={tone}><Icon className={v === "running" ? "animate-pulse" : ""} />{label ?? human(v)}</Tag>;
+  return <Tag tone={tone}><Icon className={v === "running" ? "animate-pulse" : ""} />{label ?? WORDS[v] ?? human(v)}</Tag>;
 }
+
+const NATURE: Record<string, string> = { actual: "Real", observed: "Measured", estimated: "Estimate", simulated: "Practice", mixed: "Partly estimated" };
+const WORDS: Record<string, string> = { needs_attention: "Needs your help", in_production: "Being made", etsy_draft: "Draft on Etsy", sent_manually: "Sent", published_manually: "Posted", awaiting_payment: "Waiting for payment", unknown: "Please check", prepared: "Ready to send", submitted: "Sent to supplier", queued: "Waiting", succeeded: "Done" };
 
 /** Actual / estimated / simulated: shown next to every business figure. */
 export function Nature({ v }: { v?: string | null }) {
   if (!v || v === "none") return null;
   const tone: Tone = v === "simulated" ? "sim" : v.startsWith("actual") || v === "observed" ? "good" : "warn";
   const help: Record<string, string> = { actual: "Recorded from a real transaction", observed: "Measured by the stated source", estimated: "Calculated or supplied as an estimate", simulated: "Generated for practice. Not real", mixed: "Contains both actual and estimated parts" };
-  return <Tag tone={tone} title={help[v]}>{human(v)}</Tag>;
+  return <Tag tone={tone} title={help[v]}>{NATURE[v] ?? human(v)}</Tag>;
 }
 
 export const Conf = ({ v }: { v?: string }) => (v ? <Tag tone={v === "high" ? "good" : v === "low" ? "mute" : "info"}>{human(v)} confidence</Tag> : null);
@@ -309,7 +312,7 @@ export function Findings({ items }: { items: Any[] }) {
     <ul className="space-y-2">
       {items.map((f, i) => (
         <li key={i} className="flex items-start gap-2 text-sm">
-          <span className="mt-0.5 shrink-0"><Status v={f.severity === "info" ? "open" : f.severity} label={f.severity === "block" ? "Must fix" : f.severity === "review" ? "Review" : "Info"} /></span>
+          <span className="mt-0.5 shrink-0"><Status v={f.severity === "info" ? "open" : f.severity} label={f.severity === "block" ? "Must fix" : f.severity === "review" ? "Please check" : "Good to know"} /></span>
           <span className="min-w-0">{f.message}{f.evidence && <span className="text-muted-foreground"> ({String(f.evidence).slice(0, 120)})</span>}{f.source === "ai" && <span className="ml-1"><Tag tone="info">AI opinion</Tag></span>}</span>
         </li>
       ))}

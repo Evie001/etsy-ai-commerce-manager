@@ -8,7 +8,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
-from .api import create, operate, platform
+from .api import create, guide, operate, platform
 from .api.deps import client_ip, limiter
 from .core.config import get_config
 from .core.db import SessionLocal
@@ -86,5 +86,5 @@ def health():
     return {"ok": True}
 
 
-for r in (platform.api, create.api, operate.api):
+for r in (guide.api, platform.api, create.api, operate.api):
     app.include_router(r, prefix="/api")

@@ -1,7 +1,7 @@
 """Deterministic money maths. No AI, no floats, no hardcoded fees."""
 import xml.etree.ElementTree as ET  # noqa: S405 - single trusted HTTPS source, size-capped below
 from collections import defaultdict
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
@@ -76,6 +76,29 @@ def refresh_ecb(db: Session) -> list[FxRate]:
         if el.attrib.get("currency") in CURRENCIES and day:
             out.append(set_fx(db, "EUR", el.attrib["currency"], Decimal(el.attrib["rate"]), "ECB reference rate", day))
     return out
+
+
+def refresh_open_rates(db: Session) -> list[FxRate]:
+    """Daily rates including MAD from ExchangeRate-API's open endpoint (attribution is shown wherever rates appear).
+    Stored with source and date like any other rate; a fetch is skipped when today's rates are already on record."""
+    source = "ExchangeRate-API (open access)"
+    latest = db.scalar(select(FxRate).where(FxRate.source == source).order_by(FxRate.created_at.desc()).limit(1))
+    if latest and latest.created_at > utcnow() - timedelta(hours=12):
+        return []
+    try:
+        resp = httpx.get("https://open.er-api.com/v6/latest/USD", timeout=15)
+        resp.raise_for_status()
+        d = resp.json()
+        if d.get("result") != "success":
+            raise ValueError("provider error")
+        day = datetime.fromtimestamp(int(d["time_last_update_unix"]), UTC).date()
+        rates = {c: Decimal(str(d["rates"][c])) for c in CURRENCIES if c != "USD"}
+        # Guards against a corrupted feed: no major pair has been near these bounds.
+        if not (Decimal(3) < rates["MAD"] < Decimal(30) and all(Decimal("0.2") < rates[c] < 5 for c in ("EUR", "GBP"))):
+            raise ValueError("implausible rates")
+    except Exception as e:
+        raise ExternalError("Exchange rates", "Could not fetch today's rates. You can type one in Finance.", retryable=True) from e
+    return [set_fx(db, "USD", c, r, source, day) for c, r in rates.items()]
 
 
 # ---- fees ----------------------------------------------------------------------------------------

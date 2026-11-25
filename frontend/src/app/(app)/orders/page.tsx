@@ -1,10 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { FlaskConical, PackageCheck, RefreshCw, Truck } from "lucide-react";
 import { useAct } from "@/components/act";
+import { Tip } from "@/components/friendly";
 import { Async, DataTable, Empty, Field, Go, KV, Nature, Page, Panel, Pick, Status, useApi } from "@/components/kit";
-import { useMe } from "@/components/shell";
+import { useMe } from "@/components/me";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -12,16 +14,17 @@ import { Any, human, money, when } from "@/lib/api";
 
 export default function Orders() {
   const me = useMe();
-  const [st, setSt] = useState(""), [open, setOpen] = useState<string | null>(null);
+  const sp = useSearchParams();
+  const [st, setSt] = useState(sp.get("status") ?? ""), [open, setOpen] = useState<string | null>(sp.get("open"));
   const q = useApi(`/orders${st ? `?status=${st}` : ""}`);
   const { act } = useAct();
   return (
-    <Page title="Orders" sub="Each supplier order carries one stable reference, so a retry can never order twice. Spending limits are checked before anything is submitted."
-      actions={me.workspace === "simulation" ? <Go variant="outline" run={() => act("/orders/simulate", { body: { count: 10, days: 30 } }, { ok: "Simulated orders created" })}><FlaskConical /> Simulate 10 orders</Go> : <Go variant="outline" run={() => act("/orders/sync", { method: "POST" }, { ok: "Orders synchronised" })}><RefreshCw /> Sync from Etsy</Go>}>
+    <Page title="Orders" sub="Open an order to check it and send it to your supplier. The same order can never be sent twice."
+      actions={me.workspace === "simulation" ? <Go variant="outline" run={() => act("/orders/simulate", { body: { count: 10, days: 30 } }, { ok: "Practice orders added" })}><FlaskConical /> Add 10 practice orders</Go> : <Go variant="outline" run={() => act("/orders/sync", { method: "POST" }, { ok: "Orders synchronised" })}><RefreshCw /> Sync from Etsy</Go>}>
       <Async q={q}>{(d) => (
         <Panel flush><DataTable rows={d} search={(r) => `${r.external_id} ${r.items.map((i: Any) => i.title).join(" ")}`} onRow={(r) => setOpen(r.id)}
           toolbar={<Pick label="Status" className="w-44" value={st} onChange={setSt} options={[["", "All orders"], ["open", "Open"], "needs_attention", "in_production", "shipped", "delivered", "cancelled"]} />}
-          empty={<Empty title="No orders">{me.workspace === "simulation" ? "Create a product with a price, then simulate orders." : "Connect your Etsy shop and synchronise."}</Empty>}
+          empty={<Empty title="No orders">{me.workspace === "simulation" ? "Create a product with a price, then add practice orders to see how it works." : "Connect your Etsy shop and synchronise."}</Empty>}
           cols={[
             { key: "external_id", label: "Order", render: (r) => <div><p className="font-medium">{r.external_id}</p><p className="text-xs text-muted-foreground">{when(r.ordered_at)}</p></div> },
             { key: "items", label: "Items", render: (r) => <span className="line-clamp-1 max-w-xs">{r.items.map((i: Any) => `${i.quantity}× ${i.title}`).join(", ")}</span> },
@@ -33,6 +36,18 @@ export default function Orders() {
       {open && <Detail id={open} close={() => setOpen(null)} />}
     </Page>
   );
+}
+
+/** One sentence saying where the order stands and what the owner should do. */
+function OrderGuide({ o, physical }: { o: Any; physical: boolean }) {
+  const f = o.fulfillment, stop = o.issues.filter((i: Any) => i.severity === "block" && !i.acknowledged).length;
+  const text = o.status === "cancelled" ? "This order was cancelled. Nothing to do." : o.status === "awaiting_payment" ? "Waiting for the buyer to pay. Nothing to do yet."
+    : !physical ? "A digital order. Etsy delivers the file by itself, so there is nothing to do."
+    : f && ["unknown", "submitting"].includes(f.status) ? "The connection dropped while sending. Check with your supplier below before doing anything else."
+    : stop ? `${stop} thing${stop > 1 ? "s" : ""} to sort out before it can be made.` : f?.status === "prepared" ? "Checked and ready. Send it to the supplier when you are happy with the cost."
+    : ["new", "ready", "needs_attention"].includes(o.status) ? "New order. Check it first; nothing is ordered or paid yet."
+    : o.status === "in_production" ? "Your supplier is making it. Refresh tracking to see if it has shipped." : o.status === "shipped" ? (o.tracking_synced || o.environment === "simulation" ? "On its way to the buyer." : "Shipped. Send the tracking number to Etsy so the buyer is told.") : o.status === "delivered" ? "Delivered. All done." : "";
+  return text ? <Tip>{text}</Tip> : null;
 }
 
 function Detail({ id, close }: { id: string; close: () => void }) {
@@ -47,6 +62,7 @@ function Detail({ id, close }: { id: string; close: () => void }) {
           const isOpen = ["new", "ready", "needs_attention"].includes(o.status);
           return <>
             <DialogHeader><DialogTitle className="flex items-center gap-2 pr-8">Order {o.external_id} <Status v={o.status} /></DialogTitle></DialogHeader>
+            <OrderGuide o={o} physical={physical} />
             {o.issues.length > 0 && <div className="space-y-2 rounded-lg border p-3 text-sm">{o.issues.map((i: Any) => <div key={i.code} className="flex flex-wrap items-start gap-2"><Status v={i.acknowledged ? "done" : i.severity === "block" ? "block" : "review"} label={i.acknowledged ? "Checked" : i.severity === "block" ? "Must fix" : "Review"} /><span className="min-w-0 flex-1">{i.message}</span>{!i.acknowledged && ["buyer_message", "personalization_proof", "personalization_long", "personalization_missing"].includes(i.code) && <Go size="xs" variant="outline" run={() => act(`/orders/${id}/acknowledge`, { body: { code: i.code } })}>I have checked this</Go>}</div>)}</div>}
             {o.buyer_message && <div className="rounded-lg bg-muted p-3 text-sm"><p className="text-xs font-medium">Buyer’s message</p>{o.buyer_message}</div>}
             <ul className="divide-y rounded-lg border">{o.items.map((i: Any) => (
@@ -75,8 +91,8 @@ function Detail({ id, close }: { id: string; close: () => void }) {
               <div className="space-y-2 rounded-lg border border-amber-600/40 bg-amber-500/10 p-3 text-sm"><p className="font-medium">The outcome of this submission is unknown. Check {human(f.provider)} before choosing.</p><div className="flex flex-wrap gap-2"><Input aria-label="Supplier order id" className="w-44" placeholder="Supplier order id" value={rid} onChange={(e) => setRid(e.target.value)} /><Go size="sm" disabled={!rid} run={() => act(`/orders/${id}/resolve`, { body: { outcome: "submitted", external_id: rid } })}>It was ordered</Go><Go size="sm" variant="outline" run={() => act(`/orders/${id}/resolve`, { body: { outcome: "not_submitted" } }, { confirm: { title: "Certain it was not ordered?", message: "If the supplier did receive it, submitting again would order twice.", confirm: "It was not ordered", danger: true } })}>It was not ordered</Go></div></div>
             )}
             <div className="flex flex-wrap gap-2 border-t pt-3">
-              {isOpen && physical && <Go variant="outline" run={() => act(`/orders/${id}/prepare`, { method: "POST" }, { ok: "Fulfilment prepared" })}><PackageCheck /> Prepare</Go>}
-              {f?.status === "prepared" && <Go run={() => act(`/orders/${id}/submit`, { body: {} }, { ok: "Submitted to supplier" })}>Submit to supplier</Go>}
+              {isOpen && physical && <Go variant={f?.status === "prepared" ? "ghost" : "default"} run={() => act(`/orders/${id}/prepare`, { method: "POST" }, { ok: "Checked. Ready to send" })}><PackageCheck /> {f?.status === "prepared" ? "Check again" : "Check this order"}</Go>}
+              {f?.status === "prepared" && <Go run={() => act(`/orders/${id}/submit`, { body: {} }, { ok: "Sent to supplier" })}>Send to supplier</Go>}
               {f?.external_id && <Go variant="outline" run={() => act(`/orders/${id}/tracking`, { method: "POST" })}><Truck /> Refresh tracking</Go>}
               {o.tracking_code && !o.tracking_synced && <Go variant="outline" run={() => act(`/orders/${id}/sync-tracking`, { method: "POST" }, { ok: "Etsy updated", confirm: { title: "Send tracking to Etsy?", message: "Etsy marks the order as shipped and emails the buyer.", confirm: "Send" } })}>Send tracking to Etsy</Go>}
             </div>
