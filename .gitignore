@@ -19,3 +19,13 @@ next-env.d.ts
 *.tsbuildinfo
 playwright-report/
 test-results/
+
+# Test evidence written by scripts/verify.ps1 (machine-specific)
+verification/
+
+# Generated images and exports kept local only
+/02-main.png
+/03-lifestyle.png
+/04-closeup.png
+/remake/
+/output/

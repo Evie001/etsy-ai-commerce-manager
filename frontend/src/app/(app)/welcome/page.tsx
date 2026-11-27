@@ -35,9 +35,9 @@ export default function Welcome() {
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 p-4 py-8 md:p-8">
       <Steps labels={LABELS} at={at} onPick={setAt} />
       {at === 0 && <>
-        <header><h1 className="text-2xl font-semibold tracking-tight text-balance">Welcome{me.user.name ? `, ${me.user.name.split(" ")[0]}` : ""}. Let’s set up your shop helper.</h1><p className="mt-2 text-muted-foreground">Four short steps, about two minutes. You can change everything later.</p></header>
+        <header><h1 className="text-2xl font-semibold tracking-tight text-balance">Welcome{me.user.name ? `, ${me.user.name.split(" ")[0]}` : ""}. Let’s set up your shop helper.</h1><p className="mt-2 text-muted-foreground">Four short steps to start practising. Connecting Etsy, suppliers and data sources, and fine-tuning limits, can wait: they are in the optional complete setup.</p></header>
         <div className="space-y-3">
-          <Choice icon={FlaskConical} on={me.workspace === "simulation"} onClick={() => act("/settings/general", { method: "PUT", body: { workspace: "simulation" } })} title="Practise first (recommended)" text="Try everything with pretend orders and money. Nothing can go wrong." />
+          <Choice icon={FlaskConical} on={me.workspace === "simulation"} onClick={() => act("/settings/general", { method: "PUT", body: { workspace: "simulation" } })} title="Practise first (recommended)" text="Try every step with simulated orders and money. Real publishing and payments stay locked." />
           <Choice icon={Store} on={me.workspace === "live"} onClick={() => act("/settings/general", { method: "PUT", body: { workspace: "live" } })} title="Set up my real shop" text="You can still look around safely. Real actions stay locked until you unlock them." />
         </div>
       </>}
@@ -53,11 +53,11 @@ export default function Welcome() {
         </div>
         <div className="grid gap-4 rounded-2xl border bg-card p-5 sm:grid-cols-2">
           <Field label="Show my results in"><Pick value={cur ?? g?.reporting_currency ?? "USD"} onChange={setCur} options={[["USD", "US dollars"], ["MAD", "Moroccan dirhams"], ["EUR", "Euros"], ["GBP", "British pounds"]]} /></Field>
-          <Field label="Cash for making products" hint="What you could pay suppliers today. Enter 0 for digital products."><Input inputMode="decimal" value={capital ?? g?.working_capital ?? ""} onChange={(e) => setCapital(e.target.value)} /></Field>
+          <Field label="Planned starting capital" hint="What you intend to invest when you start for real. A plan: nothing is spent, and the money is only counted once you record the deposit."><Input inputMode="decimal" value={capital ?? "100"} onChange={(e) => setCapital(e.target.value)} /></Field>
         </div>
       </>}
       {at === 2 && <>
-        <header><h1 className="text-2xl font-semibold tracking-tight">Your AI helper</h1><p className="mt-2 text-muted-foreground">AI suggests ideas and writes listings. It is optional: every step also works without it.</p></header>
+        <header><h1 className="text-2xl font-semibold tracking-tight">Your AI helper <span className="text-base font-normal text-muted-foreground">(optional)</span></h1><p className="mt-2 text-muted-foreground">AI suggests ideas and writes listings. It is optional: every step also works without it.</p></header>
         {ai.data?.cloud.length > 0 && <Tip>Connected: {ai.data.cloud.join(", ")}. {ai.data.images ? "Image creation is available." : "Add OpenAI or Gemini if you also want AI images."}</Tip>}
         <div className="space-y-3">
           <Choice icon={Cpu} on={pick === "ollama"} onClick={() => setPick("ollama")} title="Free AI on this computer" text={ai.isPending ? "Checking…" : ai.data?.ollama ? "Ollama is ready. It is free and private, but takes a few minutes per task." : `Not available: ${ai.data?.ollama_note ?? "Ollama is not running"}`} />
@@ -81,7 +81,8 @@ export default function Welcome() {
       <div className="flex items-center justify-between">
         {at > 0 ? <Button variant="ghost" onClick={() => setAt(at - 1)}><ArrowLeft /> Back</Button> : <Button variant="ghost" onClick={() => finish("/")}>Skip setup</Button>}
         {at < 3 && <Go size="lg" run={async () => {
-          if (at === 1 && (capital !== null || cur !== null)) { const ok = await act("/settings/general", { method: "PUT", body: { ...(capital !== null ? { working_capital: Number(capital) || 0 } : {}), ...(cur ? { reporting_currency: cur } : {}) } }); if (!ok) return; }
+          if (at === 1 && cur !== null && !(await act("/settings/general", { method: "PUT", body: { reporting_currency: cur } }))) return;
+          if (at === 1 && capital !== null && !(await act("/simple/setup", { method: "PUT", body: { planned_capital: Number(capital) || 0 } }))) return;
           next();
         }}>Continue <ArrowRight /></Go>}
       </div>

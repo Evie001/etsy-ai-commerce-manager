@@ -148,7 +148,7 @@ def test_clear_practice_leaves_the_real_shop_alone(client, db, fx):
     ok(client.post("/api/guide/clear-practice"))
     db.expire_all()
     assert [p.sku for p in db.scalars(select(Product))] == ["REAL-1"] and db.query(Order).count() == 0
-    assert [o.keyword for o in db.scalars(select(Observation))] == ["real"] and db.query(LedgerEntry).count() == 1
+    assert [o.keyword for o in db.scalars(select(Observation))] == ["real"] and db.query(LedgerEntry).filter(LedgerEntry.category != "capital").count() == 1
     assert db.query(FxRate).count() == 1
     ok(client.post("/api/guide/sample"))  # can be loaded again
 

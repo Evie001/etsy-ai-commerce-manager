@@ -471,3 +471,20 @@ def _coeffs(dst, src) -> list[float]:
                 k = m[r][i] / m[i][i]
                 m[r] = [a - k * b for a, b in zip(m[r], m[i], strict=True)]
     return [m[i][n] / m[i][i] for i in range(n)]
+
+
+def watermark(data: bytes, text: str = "PREVIEW") -> bytes:
+    """Diagonal, semi-transparent text across a listing preview, so the picture is not a usable copy of the download."""
+    im = open_image(data).convert("RGBA")
+    layer = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    size = max(24, min(im.size) // 9)
+    f = font("poppins_bold", size)
+    w = d.textlength(text, font=f)
+    step = int(w * 1.6)
+    for y in range(-im.height, im.height * 2, size * 4):
+        for x in range(-im.width, im.width * 2, step):
+            d.text((x, y), text, font=f, fill=(255, 255, 255, 70), stroke_width=max(1, size // 30), stroke_fill=(0, 0, 0, 50))
+    layer = layer.rotate(30, resample=Image.Resampling.BICUBIC, center=(im.width / 2, im.height / 2))
+    out = Image.alpha_composite(im, layer).convert("RGB")
+    return to_jpeg(out, 90)

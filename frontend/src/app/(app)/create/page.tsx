@@ -2,13 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowRight, BookOpen, Coffee, FileText, Frame, Loader2, Mail, Shirt, ShoppingBag, Sparkles, Type, Upload } from "lucide-react";
 import { useAct } from "@/components/act";
 import { Choice, Help, Steps, Tip } from "@/components/friendly";
-import { Field, Go, KV, Nature, Page, useApi } from "@/components/kit";
+import { Async, Empty, Field, Go, KV, Nature, Page, useApi } from "@/components/kit";
+import { ProductTile } from "@/components/simple";
 import { useMe } from "@/components/me";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Any, api, ApiError, money } from "@/lib/api";
@@ -23,6 +24,33 @@ const NEEDS_DESIGN = (t?: Any) => t && !["planner", "craft_supply"].includes(t.k
 const DRAFT = "acm-create-draft";
 
 export default function Create() {
+  const me = useMe();
+  const manual = useSearchParams().get("manual") === "1";
+  return me.simple && !manual ? <CreateHub /> : <ManualCreate />;
+}
+
+/** Simple Mode: every product on its way to Etsy, grouped by what it needs next. */
+function CreateHub() {
+  const q = useApi("/simple/products", (d: Any) => (d?.some((p: Any) => ["preparing", "publishing"].includes(p.phase)) ? 3000 : 0));
+  const groups: [string, string, string][] = [["review", "Ready to review and publish", "Everything is checked. Look once and publish."], ["images", "Waiting for your pictures", "Copy the master prompt into ChatGPT, then upload the pictures."],
+    ["preparing", "Being prepared", "Listing, price and prompts are being written."], ["publishing", "Publishing", "Being sent to Etsy."]];
+  return (
+    <Page title="Create & Publish" sub="Products move through four simple steps: information, image prompts, upload, publish."
+      actions={<><Link href="/create?manual=1" className={buttonVariants({ variant: "outline" })}>Start from my own idea</Link><Link href="/opportunities" className={buttonVariants()}><Sparkles /> Find a product</Link></>}>
+      <Async q={q}>{(rows: Any[]) => {
+        const open = rows.filter((p) => p.phase !== "published");
+        if (!open.length) return <Empty icon={Sparkles} title="Nothing in progress" action={<Link href="/opportunities" className={buttonVariants()}>Find an opportunity</Link>}>Choose an opportunity in Opportunity Intelligence. The app prepares everything for you.</Empty>;
+        return <div className="space-y-6">{groups.map(([k, title, help]) => {
+          const g = open.filter((p) => p.phase === k);
+          return g.length ? <section key={k} aria-label={title} className="space-y-2"><h2 className="text-base font-semibold">{title} <span className="text-sm font-normal text-muted-foreground">· {help}</span></h2>
+            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{g.map((p) => <ProductTile key={p.id} p={p} />)}</div></section> : null;
+        })}</div>;
+      }}</Async>
+    </Page>
+  );
+}
+
+function ManualCreate() {
   const me = useMe();
   const { act } = useAct();
   const router = useRouter();

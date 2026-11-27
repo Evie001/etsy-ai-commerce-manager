@@ -67,21 +67,26 @@ test("first run creates the owner account", async () => {
   await page.getByLabel("Dirhams for one dollar").fill("10");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("1 USD = 10.00 MAD")).toBeVisible();
-  await page.getByLabel("Cash for making products").fill("800");
+  await page.getByLabel("Planned starting capital").fill("100");
   await shot(page, "02b-welcome-money");
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("button", { name: /No AI for now/ })).toBeVisible();
   await shot(page, "02c-welcome-ai");
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: /Take me to the home page/ }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("Good");
+  // The Command Center is the landing page, with one primary action.
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Command Center");
+  await expect(page.getByRole("button", { name: "Find My Next Business Opportunity" })).toBeVisible();
   await expect(page.getByText("Practice mode")).toBeVisible();
-  await expect(page.getByText("Do this first")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Recommended next actions" })).toBeVisible();
+  // The rest of this file exercises the advanced tools step by step.
+  await csrfPost(page, "/api/guide/experience", { simple: false }, "PUT");
+  await page.reload();
   await shot(page, "02-home-empty");
 });
 
 test("every page loads", async () => {
-  for (const [href, h] of [["/research", "Market Intelligence"], ["/opportunities", "Product Opportunities"], ["/studio", "Design Studio"], ["/mockups", "Mockup Studio"], ["/pipeline", "Product Pipeline"], ["/listings", "Listings"], ["/suppliers", "Suppliers"], ["/orders", "Orders"], ["/customer-service", "Customer Service"], ["/marketing", "Marketing"], ["/finance", "Finance"], ["/analyst", "AI Business Analyst"], ["/automations", "Automations"], ["/activity", "Activity Logs"], ["/settings", "Settings"]]) {
+  for (const [href, h] of [["/research", "Market Intelligence"], ["/opportunities", "Opportunity Intelligence"], ["/opportunities/manage", "Opportunity table"], ["/performance", "Performance & Learning"], ["/settings/status", "System status"], ["/studio", "Design Studio"], ["/mockups", "Mockup Studio"], ["/pipeline", "Product Pipeline"], ["/listings", "Listings & Launch"], ["/suppliers", "Suppliers"], ["/orders", "Orders"], ["/customer-service", "Customer Service"], ["/marketing", "Growth & Marketing"], ["/finance", "Finance & Risk"], ["/analyst", "AI Business Analyst"], ["/automations", "Automations"], ["/activity", "Activity Logs"], ["/settings", "Settings & Integrations"]]) {
     await page.goto(href);
     await expect(page.getByRole("heading", { name: h, level: 1 })).toBeVisible();
     await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
@@ -100,7 +105,9 @@ test("configure finance and AI", async () => {
   const s = await page.evaluate(() => fetch("/api/settings").then((r) => r.json()));
   const tiers = Object.fromEntries(Object.entries(s.ai.tiers as Record<string, string[]>).map(([k, v]) => [k, v.filter((m) => !m.startsWith("ollama/"))]));
   await csrfPost(page, "/api/settings/ai", { tiers }, "PUT");
-  expect(Number(s.general.working_capital)).toBe(800);
+  const cap = await page.evaluate(() => fetch("/api/capital").then((r) => r.json()));
+  expect(Number(cap.planned_capital)).toBe(100); // saved by the guided setup as a plan, not a deposit
+  expect(cap.capital_status).toBe("planned");
 });
 
 test("import research and view it", async () => {
@@ -116,7 +123,7 @@ test("import research and view it", async () => {
   await expect(page.getByText("4,400")).toBeVisible();
   await shot(page, "04-research");
   await page.getByText("teacher shirt").click();
-  await expect(page.getByText("Relative interest")).toBeVisible();
+  await expect(page.getByText("not search volume").first()).toBeVisible();
   await shot(page, "05-keyword");
   await page.keyboard.press("Escape");
 });
@@ -135,7 +142,7 @@ test("add a supplier offer", async () => {
 });
 
 test("generate, inspect and approve an opportunity", async () => {
-  await page.goto("/opportunities");
+  await page.goto("/opportunities/manage");
   await page.getByRole("button", { name: "Find ideas" }).first().click();
   await page.getByRole("dialog").getByRole("button", { name: "Find ideas" }).click();
   await expect(page.getByText("[Simulated]").first()).toBeVisible({ timeout: 30_000 });
@@ -229,6 +236,7 @@ test("analytics, automations and emergency stop", async () => {
   await shot(page, "13-overview");
   await page.goto("/finance");
   await shot(page, "14-finance");
+  await page.goto("/finance?tab=pnl");
   await page.goto("/finance?tab=cash");
   await shot(page, "15-cash");
   await page.goto("/pipeline");
@@ -263,7 +271,7 @@ test("dark mode and small screens have no horizontal overflow", async () => {
   await page.goto("/");
   await shot(page, "21-mobile");
   await page.getByRole("button", { name: "Open menu" }).click();
-  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings & Integrations" })).toBeVisible();
 });
 
 test("sign out ends the session", async () => {

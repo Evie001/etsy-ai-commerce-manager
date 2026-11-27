@@ -1,5 +1,7 @@
 "use client";
 
+import { SectionStatus } from "@/components/v2";
+
 import { useState } from "react";
 import { Copy, Plus, Sparkles } from "lucide-react";
 import { toast } from "sonner";
@@ -15,7 +17,7 @@ export default function Marketing() {
   const q = useApi("/campaigns");
   const [add, setAdd] = useState(false), [gen, setGen] = useState<Any | null>(null);
   return (
-    <Page title="Marketing" sub="Content is prepared and approved here, then published by you. No social network is connected and nothing is posted automatically." actions={<Button onClick={() => setAdd(true)}><Plus /> New campaign</Button>}>
+    <Page title="Marketing" sub="Organic first: Etsy SEO, Pinterest, Instagram and TikTok posts that show what the product really does. Content is prepared and approved here, then posted by you. No social network is connected, nothing is posted automatically, and paid advertising is not suggested before sales prove conversion." actions={<Button onClick={() => setAdd(true)}><Plus /> New campaign</Button>}>
       <Async q={q}>{(d) => (
         <div className="grid gap-4 xl:grid-cols-[1fr_280px]">
           <div className="space-y-4">
@@ -32,6 +34,7 @@ export default function Marketing() {
         </div>)}</Async>
       {add && <NewCampaign close={() => setAdd(false)} />}
       {gen && <Generate c={gen} channels={q.data?.channels ?? []} close={() => setGen(null)} />}
+    <SectionStatus section="growth" />
     </Page>
   );
 }

@@ -23,7 +23,7 @@ from app.models import (
     Shop,
     utcnow,
 )
-from app.services import analyst, engagement, guard, http, jobs, orders, tasks
+from app.services import analyst, engagement, finance, guard, http, jobs, orders, tasks
 from app.services import settings as S
 from app.services.etsy import client as etsy
 from app.services.platform import set_credential
@@ -308,7 +308,7 @@ def test_ingest_profit_and_ledger(db, live_order):
     assert o.status == "new" and not orders.blocking(o) and "Jane" not in o.buyer
     # 30 revenue - fees(.20+1.95+(32*4.5%=1.44+.5)+.75=4.84) - 13 = 12.16
     assert D(o.profit["contribution_profit"]) == D("12.16") and o.profit["nature"] == "estimated"
-    total = sum(x.amount_base for x in db.scalars(select(LedgerEntry)))
+    total = sum(x.amount_base for x in db.scalars(select(LedgerEntry).where(LedgerEntry.category != "capital")))  # not the test deposit
     assert abs(total - D("12.16")) < D("0.02")
     n = db.query(LedgerEntry).count()
     orders.process(db, o)
@@ -322,7 +322,7 @@ def test_reingest_updates_without_duplicating(db, live_order):
     assert o.id == live_order.id and len(o.items) == 1 and o.refunded == 10
     assert sum(x.amount for x in db.scalars(select(LedgerEntry).where(LedgerEntry.category == "refund"))) == -10
     orders.ingest_receipt(db, s, receipt(sku="ACM-AAAA", status="Canceled"))
-    assert db.query(LedgerEntry).count() == 0
+    assert db.query(LedgerEntry).filter(LedgerEntry.category != "capital").count() == 0
 
 
 def test_order_issues(db, live_order):
@@ -421,9 +421,8 @@ def test_spend_limits(client, db, live_order, field, value, code):
 @respx.mock
 def test_insufficient_capital(client, db, live_order):
     create, _ = printify_mocks()
-    g = S.load(db, S.General)
-    g.working_capital = D(5)
-    S.save(db, g)
+    # 1000 recorded (test deposit), 80 protected: an expense of 919.50 leaves 0.50 spendable
+    finance.post(db, environment="live", category="other", amount=D("-919.50"), currency="USD", occurred_at=utcnow())
     db.commit()
     ok(client.post(f"/api/orders/{live_order.id}/prepare"))
     r = client.post(f"/api/orders/{live_order.id}/submit", json={"confirm": True})
@@ -497,7 +496,7 @@ def test_simulated_orders_stay_in_simulation(client, db, fx):
     d = ok(client.get("/api/dashboard"))
     assert d["environment"] == "simulation" and d["nature"] == "simulated" and d["current"]["orders"] == 6 and d["current"]["revenue"] > 0
     oid = ok(client.get("/api/orders"))[0]["id"]
-    ok(client.put("/api/settings/general", json={"working_capital": 500}))
+    ok(client.put("/api/capital/policy", json={"starting_capital": "500"}))
     ok(client.post(f"/api/orders/{oid}/prepare"))
     ok(client.post(f"/api/orders/{oid}/submit", json={"confirm": True}))
     assert ok(client.post(f"/api/orders/{oid}/tracking"))["status"] == "in_production"

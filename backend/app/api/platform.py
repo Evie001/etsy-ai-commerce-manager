@@ -34,6 +34,7 @@ from ..models import (
 from ..services import analyst, finance, guard, jobs, tasks
 from ..services import settings as S
 from ..services.ai import prompts, router
+from ..services.business import recorded_capital
 from ..services.etsy import client as etsy
 from ..services.platform import CREDENTIAL_FIELDS, audit, get_credential, set_credential
 from ..services.suppliers.adapters import REGISTRY, get_adapter
@@ -114,7 +115,8 @@ def me(db: Db, user: Viewer):
     g, a, x = S.load(db, S.General), S.load(db, S.Automation), S.load(db, S.Experience)
     return {"user": row(user), "onboarded": x.onboarded, "simple": x.simple, "workspace": g.workspace, "currency": g.reporting_currency, "mode": a.mode,
             "emergency_stop": a.emergency_stop, "live_actions_enabled": a.live_actions_enabled,
-            "live_latch": get_config().allow_live_actions}
+            "live_latch": get_config().allow_live_actions, "free_mode": S.load(db, S.FreeMode).enabled,
+            "business_mode": S.load(db, S.Business).mode}
 
 
 class PasswordChange(BaseModel):
@@ -234,7 +236,10 @@ def test_credential(provider: str, db: Db, user: Owner):
     """Read-only calls; never generates content or modifies anything."""
     c = db.scalar(select(Credential).where(Credential.provider == provider))
     try:
-        if provider in ("openai", "anthropic", "gemini", "ollama"):
+        if provider in ("alura", "dataforseo", "pinterest"):
+            from ..services.market.sources import test as test_market
+            msg = test_market(db, provider)
+        elif provider in ("openai", "anthropic", "gemini", "ollama"):
             msg = router.test_provider(db, provider)
         elif provider == "etsy":
             msg = etsy.test_key(db)
@@ -245,7 +250,10 @@ def test_credential(provider: str, db: Db, user: Owner):
         ok, msg = False, e.message
     if c:
         c.status, c.status_message, c.last_tested_at = "ok" if ok else "error", msg, utcnow()
-        db.commit()
+    from ..services.integrations import CATALOG, record_verification
+    if any(x["key"] == provider for x in CATALOG):  # a real read-only call: recorded as the live verification status
+        record_verification(db, provider, "Credential test", ok, msg)
+    db.commit()
     return {"ok": ok, "message": msg}
 
 
@@ -368,7 +376,8 @@ def setup_checklist(db: Db, user: Viewer):
          "note": "Optional if Ollama runs locally. Image generation needs OpenAI or Gemini."},
         {"key": "fx", "label": "Enter the MAD exchange rate", "done": fx, "link": "/finance?tab=fx",
          "note": "Needed because Etsy's Moroccan fixed fee is in MAD."},
-        {"key": "capital", "label": "Enter your working capital", "done": g.working_capital > 0, "link": "/settings?tab=general", "note": ""},
+        {"key": "capital", "label": "Record your starting capital when you start for real", "done": recorded_capital(db),
+         "link": "/finance?tab=capital", "note": "The $100 is a plan until a deposit is recorded."},
         {"key": "research", "label": "Import market research", "done": bool(db.scalar(select(Observation.id).limit(1))),
          "link": "/research", "note": ""},
         {"key": "supplier", "label": "Add supplier prices", "done": bool(db.scalar(select(SupplierItem.id).limit(1))),
@@ -511,7 +520,7 @@ class RunJob(BaseModel):
     params: dict[str, Any] = {}
 
 
-RUNNABLE = {"orders.sync", "orders.ledger", "orders.process", "orders.tracking", "analyst.run", "research.opportunities"}
+RUNNABLE = {"orders.sync", "orders.ledger", "orders.process", "orders.tracking", "analyst.run", "research.opportunities", "research.collect"}
 
 
 @api.post("/automation/run")
@@ -529,7 +538,7 @@ class Ask(BaseModel):
 
 
 @api.post("/assistant")
-def assistant(body: Ask, db: Db, user: Viewer):
+def assistant(body: Ask, db: Db, user: Operator):  # viewers cannot spend AI capacity
     hist = [{"role": h.get("role") if h.get("role") in ("user", "assistant") else "user", "text": h.get("text", "")} for h in body.history]
     r = analyst.ask(db, body.question, hist, body.confirmed)
     db.commit()

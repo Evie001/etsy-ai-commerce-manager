@@ -18,6 +18,8 @@ def request(provider: str, method: str, url: str, *, retries: int = 3, **kw: Any
 
     A write that times out or returns 5xx after being sent is reported as *ambiguous* so callers never repeat it blindly.
     """
+    from .costs import gate_http
+    gate_http(method, url)  # Free Mode: refuses hosts that are not classified free, before anything is sent
     safe = method.upper() in ("GET", "HEAD")
     headers = {"User-Agent": USER_AGENT, "Accept": "application/json", **kw.pop("headers", {})}
     for attempt in range(retries + 1):
@@ -52,9 +54,11 @@ def request(provider: str, method: str, url: str, *, retries: int = 3, **kw: Any
                 body = r.text[:300]
             msg = body.get("error_description") or body.get("error") or body.get("message") or body \
                 if isinstance(body, dict) else body
+            if r.status_code == 402:
+                msg = f"The provider now asks for payment. Nothing was bought. ({msg})"
             raise ExternalError(provider, f"{r.status_code}: {redact(str(msg))[:300]}", redact_body(body),
                                 retryable=r.status_code in (429, *range(500, 600)),
-                                ambiguous=not safe and r.status_code >= 500)
+                                ambiguous=not safe and r.status_code >= 500, http_status=r.status_code)
         return r
     raise AssertionError("unreachable")
 

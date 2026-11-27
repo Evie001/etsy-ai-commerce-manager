@@ -9,13 +9,13 @@ from sqlalchemy.orm import Session
 
 from ..core.db import SessionLocal
 from ..core.errors import AppError
-from ..models import Design, DesignVersion, Job, Order, Product, ResearchDocument, Shop, utcnow
+from ..models import CollectionRun, Design, DesignVersion, Job, Order, Product, ResearchDocument, Shop, utcnow
 from . import analyst, jobs, listings, opportunities, orders, research, studio
 from . import settings as S
 from .ai import router
 from .etsy.client import market_snapshot
 from .jobs import JobContext, handler
-from .platform import audit, get_credential, notify
+from .platform import audit, notify
 
 log = logging.getLogger(__name__)
 
@@ -34,6 +34,8 @@ def _opps(ctx: JobContext):
 
 @handler("research.etsy_snapshot")
 def _snap(ctx: JobContext):
+    from .market.sources import require_etsy_permission
+    require_etsy_permission(ctx.db)
     out = []
     kws = ctx.params["keywords"]
     for n, k in enumerate(kws):
@@ -77,6 +79,32 @@ def _reviews(ctx: JobContext):
     return {"insights": len(items)}
 
 
+@handler("research.collect")
+def _collect(ctx: JobContext):
+    from .market import collect
+    run_id = ctx.params.get("run_id")
+    if not run_id:  # started by the scheduler
+        run, _ = collect.start_scheduled(ctx.db, ctx.job)
+        run_id = run.id
+    try:
+        return collect.execute(ctx.db, ctx.db.get(CollectionRun, run_id), ctx.step)
+    except Exception as e:
+        ctx.db.rollback()
+        stopped = isinstance(e, jobs.Cancelled) or getattr(e, "code", "") == "emergency_stop"
+        collect.mark_stopped(ctx.db, run_id, "cancelled" if stopped else "failed", getattr(e, "message", "Unexpected error"))
+        raise
+
+
+def recover_runs(db: Session) -> None:
+    """Closes collections whose job is no longer alive and removes licensed data that has expired."""
+    from .market import collect, store
+    for r in db.scalars(select(CollectionRun).where(CollectionRun.status == "running")).all():
+        j = db.get(Job, r.job_id) if r.job_id else db.scalar(select(Job).where(Job.entity_id == r.id).limit(1))
+        if j is None or j.status not in ("queued", "running", "cancelling"):
+            collect.mark_stopped(db, r.id, "failed", "Cancelled" if j and j.status == "cancelled" else "Interrupted")
+    store.purge_expired(db)
+
+
 # ---- creation ------------------------------------------------------------------------------------
 @handler("design.generate")
 def _design(ctx: JobContext):
@@ -111,6 +139,12 @@ def _listing(ctx: JobContext):
 def _prepare(ctx: JobContext):
     from . import guide
     return guide.prepare(ctx.db, ctx.db.get(Product, ctx.job.entity_id), ctx.step, bool(ctx.params.get("confirmed")))
+
+
+@handler("workflow.run")
+def _workflow(ctx: JobContext):
+    from . import discovery, launch, workflow  # noqa: F401  (importing registers the flows)
+    return workflow.execute(ctx)
 
 
 # ---- operations ----------------------------------------------------------------------------------
@@ -191,11 +225,16 @@ def schedule(db: Session) -> list[dict]:
     a = S.load(db, S.Automation)
     live = S.workspace(db) == "live"
     shop = db.scalar(select(Shop.id).where(Shop.environment == "live", Shop.status == "connected").limit(1)) is not None
-    has_ai = any(get_credential(db, p) for p in ("anthropic", "openai", "gemini"))
+    has_ai = router.ai_on(db)
     off = a.mode == "manual"
+    mk = S.load(db, S.Market)
     rows = [
+        dict(kind="research.collect", hours=mk.every_hours, params={}, on=not off and mk.schedule_enabled,
+             why="Manual mode" if off else "Switched off"),
         dict(kind="research.opportunities", hours=a.research_interval_hours, params={"count": a.opportunities_per_run},
-             on=not off and (has_ai or not live), why="Manual mode" if off else "No AI provider" if not has_ai and live else ""),
+             on=not off and (has_ai or not live) and not mk.schedule_enabled,
+             why="Manual mode" if off else "Included in market data collection" if mk.schedule_enabled
+             else "No AI provider" if not has_ai and live else ""),
         dict(kind="orders.sync", hours=1, params={}, on=not off and live and shop, why="Needs a connected shop in the live workspace"),
         dict(kind="orders.process", hours=1, params={}, on=not off and a.auto_prepare_fulfillment, why="Off in settings"),
         dict(kind="orders.tracking", hours=3, params={}, on=not off, why="Manual mode"),
@@ -212,6 +251,7 @@ def schedule(db: Session) -> list[dict]:
 
 def tick(db: Session) -> list[str]:
     """Starts due jobs. A transaction lock makes it safe to run in several processes."""
+    recover_runs(db)  # commits, so it must come before the lock
     if not db.scalar(text("select pg_try_advisory_xact_lock(hashtext('scheduler'))")):
         return []
     a = S.load(db, S.Automation)

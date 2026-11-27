@@ -4,7 +4,7 @@ from decimal import Decimal as D
 import pytest
 
 from app.core.errors import AppError
-from app.models import FeeRule, LedgerEntry
+from app.models import FeeRule, LedgerEntry, utcnow
 from app.services import finance
 from app.services import settings as S
 
@@ -103,7 +103,7 @@ def test_pnl_separates_environments_and_dedupes(db, fx):
 def test_reporting_currency_change_rebases_history(db, fx):
     finance.post(db, environment="live", category="revenue", amount=D(10), currency="USD", occurred_at=datetime.now(UTC))
     finance.rebase_ledger(db, "MAD")
-    le = db.query(LedgerEntry).one()
+    le = db.query(LedgerEntry).filter(LedgerEntry.category != "capital").one()  # the test deposit is also in the ledger
     assert le.amount_base == D(100) and le.base_currency == "MAD" and le.amount == D(10)
 
 
@@ -123,9 +123,7 @@ def test_simulator(db, fx):
 
 
 def test_cash_flow_flags_shortfall(db, fx):
-    g = S.load(db, S.General)
-    g.working_capital = D(-5)
-    S.save(db, g)
+    finance.post(db, environment="live", category="other", amount=D(-1005), currency="USD", occurred_at=utcnow())  # 1000 test deposit - 1005
     assert finance.cash_flow(db, "live")["shortfall"] is True
 
 
@@ -145,12 +143,13 @@ def test_disabling_a_version_does_not_revive_an_older_one(db, fx, client):
 def test_cash_flow_counts_open_orders_and_deposit_fee(client, db, fx):
     from .test_workflow import new_product, ok
     new_product(client)
-    ok(client.put("/api/settings/general", json={"working_capital": 100, "payout_delay_days": 7}))
+    ok(client.put("/api/settings/general", json={"payout_delay_days": 7}))
     ok(client.post("/api/orders/simulate", json={"count": 1, "days": 1}))
     o = ok(client.get("/api/orders"))[0]
     db.expire_all()
     cf = finance.cash_flow(db, "simulation", 14)
     cost = D(o["profit"]["production_cost"]) + D(o["profit"]["shipping_cost"])
-    assert cf["series"][0]["known_out"] == cost and cf["series"][0]["balance"] == 100 - cost
+    # The opening balance is today's available cash from the capital authority (pending payouts are added when they arrive).
+    assert cf["series"][0]["known_out"] == cost and cf["series"][0]["balance"] == cf["opening_balance"] - cost
     paid = next(x for x in cf["series"] if x["known_in"] > 0)
     assert paid["known_out"] == D(2)  # 20 MAD at the test rate; the deposit is below 1,000 MAD

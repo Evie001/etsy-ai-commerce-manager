@@ -211,9 +211,71 @@ class ResearchImport(Row):
     notes: Mapped[str] = mapped_column(Text, default="")
 
 
+class DataSource(Row):
+    """Owner's choices and the last known health of one market data source. Definitions live in code."""
+    __tablename__ = "data_sources"
+    key: Mapped[str] = mapped_column(String(40), unique=True)
+    enabled: Mapped[bool] = mapped_column(default=True)
+    daily_limit: Mapped[Decimal] = mapped_column(Money, default=0)  # in the source's own unit (credits, USD)
+    monthly_limit: Mapped[Decimal] = mapped_column(Money, default=0)
+    status: Mapped[str] = mapped_column(String(24), default="unknown")
+    message: Mapped[str] = mapped_column(Text, default="")
+    last_success_at: Mapped[datetime | None]
+    last_attempt_at: Mapped[datetime | None]
+    quota: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    config: Mapped[dict[str, Any]] = mapped_column(default=dict)
+
+
+class SourceCall(Row):
+    """Every outside request that can cost something, reserved before it is made."""
+    __tablename__ = "source_calls"
+    source: Mapped[str] = mapped_column(String(40), index=True)
+    run_id: Mapped[str | None] = mapped_column(String(32), index=True)
+    what: Mapped[str] = mapped_column(String(80), default="")
+    cost: Mapped[Decimal] = mapped_column(Money, default=0)
+    unit: Mapped[str] = mapped_column(String(12), default="")
+    status: Mapped[str] = mapped_column(String(16), default="reserved")  # reserved | ok | error
+
+
+class CollectionRun(Row):
+    __tablename__ = "collection_runs"
+    __table_args__ = (env_check(),)
+    environment: Mapped[str] = mapped_column(String(12), default="live", index=True)
+    period: Mapped[str] = mapped_column(String(12))  # today | 7d | 30d | custom
+    starts_on: Mapped[date]
+    ends_on: Mapped[date]
+    trigger: Mapped[str] = mapped_column(String(16), default="manual")
+    status: Mapped[str] = mapped_column(String(16), default="running")  # running | succeeded | partial | failed | cancelled
+    stages: Mapped[list[Any]] = mapped_column(default=list)
+    sources: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    counts: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    summary: Mapped[dict[str, Any]] = mapped_column(default=dict)  # conclusions only, never licensed raw figures
+    ai_cost_usd: Mapped[Decimal] = mapped_column(Money, default=0)
+    job_id: Mapped[str | None] = mapped_column(String(32))
+    started_by: Mapped[str] = mapped_column(String(255), default="")
+    finished_at: Mapped[datetime | None]
+
+
+class KeywordCandidate(Row):
+    """Something worth checking. A candidate is never evidence, wherever it came from."""
+    __tablename__ = "keyword_candidates"
+    __table_args__ = (env_check(), UniqueConstraint("environment", "phrase", name="uq_candidate_phrase"))
+    environment: Mapped[str] = mapped_column(String(12), default="live")
+    run_id: Mapped[str | None] = mapped_column(String(32), index=True)
+    phrase: Mapped[str] = mapped_column(String(160))
+    topic: Mapped[str] = mapped_column(String(120), default="")
+    origin: Mapped[str] = mapped_column(String(40))  # ai | calendar | alura | pinterest | rules
+    origin_detail: Mapped[str] = mapped_column(Text, default="")
+    theme: Mapped[str] = mapped_column(String(40), default="")
+    status: Mapped[str] = mapped_column(String(16), default="candidate")  # candidate | validated | topic_only | unverified | rejected
+    reason: Mapped[str] = mapped_column(Text, default="")
+    last_seen_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
 class Observation(Row):
     __tablename__ = "observations"
-    __table_args__ = (Index("ix_obs_kw_metric", "keyword", "metric"), env_check())
+    __table_args__ = (Index("ix_obs_kw_metric", "keyword", "metric"), env_check(),
+                      UniqueConstraint("environment", "fingerprint", name="uq_observation_fingerprint"))
     environment: Mapped[str] = mapped_column(String(12), default="live")
     import_id: Mapped[str | None] = mapped_column(ForeignKey("research_imports.id", ondelete="CASCADE"), index=True)
     keyword: Mapped[str] = mapped_column(String(160), index=True)
@@ -227,6 +289,12 @@ class Observation(Row):
     retrieved_at: Mapped[datetime] = mapped_column(default=utcnow)
     confidence: Mapped[str] = mapped_column(String(8), default="medium")  # low | medium | high
     nature: Mapped[str] = mapped_column(String(12), default="observed")  # observed | estimated | simulated
+    # What the number measures: etsy | google_search | google_trends | pinterest | wikipedia | calendar
+    scope: Mapped[str] = mapped_column(String(20), default="", server_default="")
+    observed_on: Mapped[date | None]  # the date the figure describes, which is not the date it was fetched
+    expires_at: Mapped[datetime | None] = mapped_column(index=True)  # licence limit on keeping the raw figure
+    run_id: Mapped[str | None] = mapped_column(String(32), index=True)
+    fingerprint: Mapped[str | None] = mapped_column(String(64))
 
 
 class ResearchDocument(Row):
@@ -264,6 +332,8 @@ class Opportunity(Row):
     origin: Mapped[str] = mapped_column(String(20), default="manual")  # manual | ai
     decided_by: Mapped[str] = mapped_column(String(255), default="")
     decided_at: Mapped[datetime | None]
+    run_id: Mapped[str | None] = mapped_column(String(32), index=True)
+    data_expired: Mapped[bool] = mapped_column(default=False, server_default="false")
 
 
 # ---- product creation ----------------------------------------------------------------------------
@@ -584,8 +654,152 @@ class ListingStat(Row):
     environment: Mapped[str] = mapped_column(String(12), default="live")
     product_id: Mapped[str] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), index=True)
     day: Mapped[date]
+    impressions: Mapped[int | None]  # not offered by the Etsy API: entered from Etsy's Stats page, or unknown
     visits: Mapped[int] = mapped_column(default=0)
     favorites: Mapped[int] = mapped_column(default=0)
     ad_spend: Mapped[Decimal] = mapped_column(Money, default=0)
     source: Mapped[str] = mapped_column(String(60), default="manual")
     nature: Mapped[str] = mapped_column(String(12), default="actual")
+
+
+# ---- simplified workflow -------------------------------------------------------------------------
+class Workflow(Row):
+    """A durable, resumable sequence of steps that coordinates existing services.
+
+    Each step records its own status, so a restart continues from the first unfinished step. Steps that write to
+    Etsy or a supplier are protected by `guard.once`, so resuming them can never repeat a side effect.
+    """
+    __tablename__ = "workflows"
+    __table_args__ = (env_check(),)
+    environment: Mapped[str] = mapped_column(String(12), default="live", index=True)
+    kind: Mapped[str] = mapped_column(String(24), index=True)  # discover | prepare | publish
+    entity_type: Mapped[str] = mapped_column(String(40), default="")
+    entity_id: Mapped[str] = mapped_column(String(32), default="", index=True)
+    # queued | running | succeeded | partial | blocked | failed | cancelled | review
+    status: Mapped[str] = mapped_column(String(16), default="queued", index=True)
+    steps: Mapped[list[Any]] = mapped_column(default=list)
+    params: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    result: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    message: Mapped[str] = mapped_column(Text, default="")
+    job_id: Mapped[str | None] = mapped_column(String(32))
+    started_by: Mapped[str] = mapped_column(String(255), default="")
+    finished_at: Mapped[datetime | None]
+
+
+class PromptSet(Row):
+    """One version of the creative brief and the ready-to-copy image prompts for a product. Old versions are kept."""
+    __tablename__ = "prompt_sets"
+    __table_args__ = (UniqueConstraint("product_id", "version"),)
+    product_id: Mapped[str] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), index=True)
+    version: Mapped[int]
+    direction: Mapped[str] = mapped_column(Text, default="")  # the owner's requested creative direction, if any
+    brief: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    master: Mapped[str] = mapped_column(Text, default="")
+    prompts: Mapped[list[Any]] = mapped_column(default=list)  # [{key, role, title, production, transparent, size, prompt}]
+    checklist: Mapped[list[Any]] = mapped_column(default=list)
+    origin: Mapped[str] = mapped_column(String(12), default="rules")  # rules | ai
+    active: Mapped[bool] = mapped_column(default=True)
+    author: Mapped[str] = mapped_column(String(255), default="system")
+
+
+# ---- learning ------------------------------------------------------------------------------------
+class Decision(Row):
+    """Every business decision with its reason and the evidence seen at the time, so outcomes can be compared later."""
+    __tablename__ = "decisions"
+    __table_args__ = (env_check(),)
+    environment: Mapped[str] = mapped_column(String(12), default="live", index=True)
+    entity_type: Mapped[str] = mapped_column(String(24), index=True)  # opportunity | product | experiment
+    entity_id: Mapped[str] = mapped_column(String(32), index=True)
+    entity_name: Mapped[str] = mapped_column(String(200), default="")
+    decision: Mapped[str] = mapped_column(String(24))
+    reason: Mapped[str] = mapped_column(Text, default="")
+    evidence: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    actor: Mapped[str] = mapped_column(String(255), default="system")
+
+
+class Experiment(Row):
+    """A controlled change with a hypothesis, measured against the period before it started."""
+    __tablename__ = "experiments"
+    __table_args__ = (env_check(),)
+    environment: Mapped[str] = mapped_column(String(12), default="live", index=True)
+    product_id: Mapped[str | None] = mapped_column(ForeignKey("products.id", ondelete="SET NULL"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    hypothesis: Mapped[str] = mapped_column(Text)
+    change: Mapped[str] = mapped_column(Text, default="")
+    metric: Mapped[str] = mapped_column(String(20), default="orders")  # visits | favorites | orders | conversion | revenue | profit
+    target: Mapped[str] = mapped_column(Text, default="")
+    budget: Mapped[Decimal] = mapped_column(Money, default=0)
+    time_minutes: Mapped[int] = mapped_column(default=0)
+    status: Mapped[str] = mapped_column(String(16), default="planned", index=True)  # planned | running | concluded | abandoned
+    started_at: Mapped[datetime | None]
+    review_on: Mapped[date | None]
+    ended_at: Mapped[datetime | None]
+    baseline: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    observed: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    verdict: Mapped[str] = mapped_column(String(20), default="")  # improve | maintain | reprice | expand | pause | discontinue | collect_more
+    outcome: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[str] = mapped_column(String(255), default="")
+
+
+class Commitment(Row):
+    """A planned or running expense held against the capital policy: reserved -> committed -> settled, or released / unknown.
+
+    One row per idempotency key, so a retry or a second click can never hold the same money twice. 'unknown' means the
+    provider may have charged: it keeps holding the money until a person resolves it.
+    """
+    __tablename__ = "commitments"
+    __table_args__ = (env_check(), UniqueConstraint("environment", "key", name="uq_commitment_key"))
+    environment: Mapped[str] = mapped_column(String(12), default="live", index=True)
+    key: Mapped[str] = mapped_column(String(160))
+    budget: Mapped[str] = mapped_column(String(20), default="")  # listing | experiment | advertising | software | contingency | '' (reserve only)
+    operation: Mapped[str] = mapped_column(String(40))
+    amount: Mapped[Decimal] = mapped_column(Money)  # in the reporting currency
+    currency: Mapped[str] = mapped_column(String(3))
+    state: Mapped[str] = mapped_column(String(12), default="reserved", index=True)  # reserved | committed | settled | released | unknown
+    description: Mapped[str] = mapped_column(Text, default="")
+    entity_type: Mapped[str] = mapped_column(String(24), default="")
+    entity_id: Mapped[str] = mapped_column(String(32), default="")
+    actor: Mapped[str] = mapped_column(String(255), default="system")
+    history: Mapped[list[Any]] = mapped_column(default=list)
+
+
+# ---- research inbox (Phase C) ---------------------------------------------------------------------
+class InboxItem(Row):
+    """One piece of research the owner brought in. Nothing becomes evidence until the owner verifies it."""
+    __tablename__ = "research_inbox"
+    __table_args__ = (env_check(), UniqueConstraint("environment", "sha256", name="uq_inbox_sha"))
+    environment: Mapped[str] = mapped_column(String(12), default="live", index=True)
+    kind: Mapped[str] = mapped_column(String(16))  # csv | xlsx | screenshot | document | keywords | reviews | manual
+    filename: Mapped[str] = mapped_column(String(255), default="")
+    sha256: Mapped[str] = mapped_column(String(64))
+    asset_id: Mapped[str | None] = mapped_column(ForeignKey("assets.id", ondelete="SET NULL"))
+    status: Mapped[str] = mapped_column(String(16), default="needs_review", index=True)  # needs_review | verified | rejected
+    source: Mapped[str] = mapped_column(String(160), default="")  # e.g. Etsy Marketplace Insights, eRank, my shop reviews
+    reference: Mapped[str] = mapped_column(Text, default="")  # URL or how to find the original again
+    collected_on: Mapped[date | None]
+    period: Mapped[str] = mapped_column(String(40), default="")  # what the figures describe, e.g. 2026-10 or last 30 days
+    country: Mapped[str] = mapped_column(String(8), default="")
+    scope: Mapped[str] = mapped_column(String(20), default="")  # etsy | google_search | google_trends | pinterest | wikipedia | other
+    nature: Mapped[str] = mapped_column(String(12), default="observed")  # observed | estimated
+    limitations: Mapped[str] = mapped_column(Text, default="")
+    text: Mapped[str] = mapped_column(Text, default="")  # document text, OCR text or pasted reviews
+    rows: Mapped[list[Any]] = mapped_column(default=list)  # proposed observations with issues
+    needs: Mapped[list[Any]] = mapped_column(default=list)  # proposed customer needs with quotes
+    notes: Mapped[list[Any]] = mapped_column(default=list)  # extraction notes shown to the owner
+    import_id: Mapped[str | None] = mapped_column(String(32))
+    verified_by: Mapped[str] = mapped_column(String(255), default="")
+    verified_at: Mapped[datetime | None]
+
+
+class CustomerNeed(Row):
+    """A customer problem or unmet need, always with the quote it came from. Supplied by the owner, never invented."""
+    __tablename__ = "customer_needs"
+    __table_args__ = (env_check(),)
+    environment: Mapped[str] = mapped_column(String(12), default="live", index=True)
+    inbox_id: Mapped[str | None] = mapped_column(ForeignKey("research_inbox.id", ondelete="CASCADE"), index=True)
+    topic: Mapped[str] = mapped_column(String(160), index=True)  # keyword or product topic it concerns
+    kind: Mapped[str] = mapped_column(String(16), default="complaint")  # complaint | request | unmet
+    need: Mapped[str] = mapped_column(Text)
+    quote: Mapped[str] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(String(160), default="")
+    collected_on: Mapped[date | None]

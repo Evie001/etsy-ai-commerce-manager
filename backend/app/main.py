@@ -1,6 +1,7 @@
 import logging
 import uuid
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
@@ -8,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
-from .api import create, guide, operate, platform
+from .api import business, costs, create, guide, market, operate, platform, simple
 from .api.deps import client_ip, limiter
 from .core.config import get_config
 from .core.db import SessionLocal
@@ -26,6 +27,14 @@ async def lifespan(app: FastAPI):
         seed.seed(db)
         db.commit()
         jobs.recover_stale(db)
+        tasks.recover_runs(db)
+        from .services import discovery, launch, workflow  # noqa: F401  (importing registers the flows)
+        workflow.recover(db)
+        from .services import costs as cost_rules
+        from .services.platform import notify
+        for problem in cost_rules.check_infrastructure(db):
+            notify(db, "Free Mode: paid infrastructure configured", problem, "warning", "/costs", "infra-" + problem[:40])
+        db.commit()
     if get_config().job_backend == "inline" and get_config().run_scheduler and get_config().environment != "test":
         tasks.start_scheduler_thread()
     yield
@@ -79,12 +88,16 @@ async def unexpected(_: Request, e: Exception):
     return _err(500, "internal", f"Something went wrong. Reference: {request_id.get()}")
 
 
+STARTED_AT = datetime.now(UTC)
+
+
 @app.get("/api/health")
 def health():
     with SessionLocal() as db:
         db.execute(text("select 1"))
-    return {"ok": True}
+    # started_at lets scripts\dev.ps1 notice an app that is older than the code on disk and restart it.
+    return {"ok": True, "started_at": STARTED_AT.isoformat()}
 
 
-for r in (guide.api, platform.api, create.api, operate.api):
+for r in (guide.api, market.api, platform.api, create.api, operate.api, simple.api, costs.api, business.api):
     app.include_router(r, prefix="/api")

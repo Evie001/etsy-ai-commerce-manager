@@ -12,6 +12,8 @@ type Item = { group: string; label: string; hint?: string; href: string; words?:
 // Everyday words people type → where it lives.
 const GO: Item[] = [
   { group: "Do", label: "Create a product", href: "/create", words: "new add start make" },
+  { group: "Do", label: "Fetch market data", href: "/research", words: "collect research trends keywords automatic" },
+  { group: "Do", label: "Manage data sources", href: "/settings?tab=sources", words: "alura pinterest google credentials limits" },
   { group: "Do", label: "Import market data", href: "/research?tab=import", words: "csv erank keywords upload" },
   { group: "Do", label: "Get product ideas", href: "/opportunities", words: "generate find opportunities" },
   { group: "Do", label: "Work out a price", href: "/finance?tab=sim", words: "profit calculator margin simulator cost" },

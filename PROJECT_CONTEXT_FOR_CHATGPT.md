@@ -1,10 +1,157 @@
-# Etsy AI Commerce Manager: complete project context
+# AI Commerce Intelligence & Execution System (formerly Etsy AI Commerce Manager): complete project context
 
 **For the AI assistant reading this.** This file describes a private software project so you can answer its owner's questions. It was
-written on 2026-11-25, after the ease-of-use update. Part 1 is written explanation. Part 2 (sections A to J) was extracted from the source code.
+written on 2026-11-25 and updated on 2026-11-26 after the Simple Mode upgrade (section 5c), the Free Mode upgrade (section 5d) and the **V2 redesign (Part 0: read it first; it supersedes the older philosophy where they disagree)**. Part 1 is written explanation. Part 2 (sections A to J) was extracted from the source code.
 You do not have the source itself: when an answer depends on exact code, name the file and ask the owner to paste it. Section 10 lists
 what is *not* proven or *not* built. Do not assume something works with real accounts unless it says so here. Some product names, model names and policies here may be
 newer than your training data; treat them as given, and tell the owner to check anything that costs money or affects compliance.
+
+# Part 0. V2: commerce intelligence and execution (2026-11-26)
+
+## 0.1 Philosophy and objectives
+
+The project is no longer an automated product factory. It is a personal system to build a sustainable, profitable e-commerce business from
+**$100 of initial capital**. Priorities, in order: capital preservation; evidence-based opportunity discovery; positive unit economics; original,
+useful products; controlled experiments; learning from real results; automating what is proven; sustainable expansion. The goal is net profit
+with minimum risk and minimum manual work, not the number of listings or AI activity. Profit is a goal, not a promise. Digital products come
+first (little working capital); print on demand is kept but secondary until capital and demand exist.
+
+## 0.2 Financial policy (Settings > Capital policy, all editable, enforced on the server)
+
+Starting capital 100; minimum reserve 80; listing budget 5; experiment budget 5; fees and contingency 10; advertising 0; software 0; minimum
+contribution margin 60% digital and 25% print on demand; minimum contribution 3 per sale; maximum reinvestment 50% of realized profit; no product
+is judged before 100 visits and 30 days. Reserve plus budgets may not exceed the starting capital. Amounts are in the reporting currency.
+
+- The **$100 is a planned allocation** until the owner records a capital deposit (Finance > Capital & budgets). Nothing is transferred.
+- `services/capital.py` derives: starting capital (planned or recorded), revenue, actual expenses, realized profit, pending Etsy payouts (not
+  cash), committed supplier money, total capital, **available cash** (total minus pending payouts and commitments), spendable (above the
+  reserve), budget use per budget, reinvestable profit and a 90-day capital series. Figures come from the ledger, never from a bank.
+- `capital.check_spend` is the one rule for planned spending. It is enforced in three places: opportunity evaluation (gate "Capital policy";
+  minimum margins per model and contribution in "Minimum profitability"), **publishing** (`launch.confirm` refuses a listing fee beyond the
+  listing budget or below the reserve, error `capital_policy`) and experiment budgets. Free Mode (Part 1, 5d) still blocks paid services.
+
+## 0.3 Application architecture (unchanged stack, redesigned experience)
+
+Eight sections, in workflow order (`frontend/src/components/shell.tsx`, `SECTIONS`); sub-pages show under the current section, all of them
+in Advanced Mode:
+
+| Section | Route | Built on |
+|---|---|---|
+| Command Center (landing) | `/` | `GET /api/command` (`services/intelligence.command`) |
+| Opportunity Intelligence | `/opportunities`, `?open=<id>`; table at `/opportunities/manage`; market data `/research` | `GET /api/intel/opportunities[/{id}]`, `POST .../decide`, discovery workflow |
+| Product Studio | `/products`, `/products/[id]`, `/create`, `/studio`, `/mockups`, `/suppliers`, `/pipeline` | existing studio, workspace and preparation workflow |
+| Listings & Launch | `/listings`, `/orders`, `/customer-service` | listings, readiness, preview with fees, publishing cost and capital check; CSV export |
+| Finance & Risk | `/finance` (Capital & budgets, Scenarios, P&L, Cash flow, Price simulator, Ledger, Fees, Exchange rates), `/costs` | `services/capital.py`, `services/finance.py` |
+| Growth & Marketing | `/marketing` | existing organic content (Etsy SEO, Pinterest, Instagram, TikTok) |
+| Performance & Learning | `/performance` (Products, Experiments, Decision history), `/analyst` | `services/learning.py`, `services/lifecycle.py` |
+| Settings & Integrations | `/settings` (+ Capital policy tab), `/settings/status`, `/setup`, `/automations`, `/activity` | existing settings; `GET /api/system/features` |
+
+The primary button **Find My Next Business Opportunity** runs the durable discovery workflow (`services/discovery.py`): review performance and
+capital, review market data, collect permitted data if stale, identify and cost ideas, then challenge them (mandatory gates including the
+capital policy), reject weak ones and rank the rest. Its `conclusion` may be **"No recommendation this time"**: it never promotes a failing
+idea to fill a list.
+
+**Unified lifecycle** (`services/lifecycle.py`, computed from existing states, not a new state machine): Discovered, Under investigation,
+Monitoring, Insufficient evidence, Validated (passes every check with measured Etsy demand), Approved, In development, Quality review, Ready to
+publish, Published, Under evaluation, Profitable, Paused, Rejected, Discontinued. Opportunity decisions: Investigate further, Approve for
+development (creates the product and starts free preparation; nothing published or spent), Reject, Monitor, Insufficient evidence. Every
+decision is stored in the new `decisions` table with its reason and the evidence seen at the time.
+
+**Opportunity detail** shows each field with its nature: *Observed* (measured, with source and date), *Calculated* (fees, margin, working
+capital), *Estimate* (difficulty and development time by product type), *Hypothesis* (concept, customer, problem, differentiation written by AI
+or rules), *Unknown* (shown, never guessed; customer complaints are always unknown because no permitted review source is connected). Also:
+arguments against, supporting sources, freshness, confidence as data coverage (not a probability), the checks, a rule-based recommended decision.
+
+**Learning**: per product impressions (only if entered; the Etsy API has none), visits, favorites, orders, conversion, revenue, actual profit,
+time invested. Recommendations (Improve, Maintain, Reprice, Expand, Pause, Discontinue, Collect more evidence) are fixed rules; below the
+evidence thresholds the only output is "Collect more evidence". Experiments (new `experiments` table) record a hypothesis, one change, a
+metric, a baseline (the same length of time before the start) and the conclusion with hours spent.
+
+**Honesty layer**: `GET /api/system/features` classifies each feature as Fully functional, Connected to real data, Partially implemented,
+Awaiting configuration, In development or Practice data, computed from the actual configuration (Etsy connected, supplier keys, local AI,
+capital deposit, workspace). Every main page shows it ("What works here"), and `/settings/status` lists everything. Practice data stays in the
+simulation workspace, separate from the real ledger.
+
+## 0.4 What changed, what was kept, what was removed
+
+- **Kept** (working and tested): safety guard, idempotency, Free Mode, AI router, finance and fee engine, market collection, discovery,
+  preparation and publish workflows, product workspace, compliance, orders, marketing, analyst, all older pages.
+- **Changed**: navigation (eight sections replace the Simple and Advanced menus; Simple/Advanced now only folds details and sub-pages); the
+  landing page (Command Center replaces the Simple dashboard and the Advanced overview); Discover Products merged into Opportunity Intelligence
+  (`/discover` redirects); the old opportunities page moved to `/opportunities/manage`; Finance gained Capital & budgets and Scenarios; Products
+  became Product Studio; Listings became Listings & Launch with CSV export; the discovery workflow gained the capital step and a conclusion; AI
+  ideas now include the customer problem.
+- **Removed**: `components/home.tsx` (Simple dashboard) and the Advanced overview, both replaced by the Command Center. No data, table or
+  endpoint was removed. Migration `0004` only adds `decisions`, `experiments` and `listing_stats.impressions`.
+
+## 0.5 Integration and data source status
+
+Etsy, Printify/Printful/Gelato, Alura, Pinterest and paid AI have **never been used with real accounts**. Free data sources (holidays, Google
+Trending feed, Wikimedia, supplier catalogues, exchange rates) work without keys. Local AI (Ollama) works when running. Social network
+statistics are not connected (channel performance is "In development"). Customer reviews are not collected.
+
+## 0.6 Known limitations and technical debt
+
+- (Resolved in Phase A, Part 0b) Working capital used to exist twice; `general.working_capital` is gone.
+- Budget use is attributed by ledger category (listing fees; experiments = supplier costs without an order and "other"; advertising; software
+  and AI; contingency = other fees, conversion, tax and refunds).
+- (Resolved in Phase A) Supplier orders now also respect the protected reserve through the capital authority.
+- Development effort and difficulty are estimates per product type, not measurements.
+- Recommendations are rules; there is no statistical significance test for experiments.
+- Client pages are mostly untyped (`Any`). The full backend suite takes about 20 minutes on this PC.
+
+## 0.7 Security considerations
+
+Unchanged: credentials encrypted server-side and never sent to the browser, CSRF, roles (capital policy and deposits are owner-only;
+decisions and experiments need an operator), audit log, Free Mode, emergency stop, explicit confirmation for publishing and spending.
+
+## 0.8 Running and testing
+
+`Start.cmd` (or `scripts/dev.ps1`) starts PostgreSQL, Ollama if installed, the API (port 8000) and the web app (port 3000) and applies
+migrations. Tests: `cd backend; uv run pytest` (real PostgreSQL `acm_test`, external HTTP mocked) and `scripts/e2e.ps1` (Chrome, full stack,
+practice mode). V2 results are in Part 1, section 8.
+
+## 0.9 Recommended next technical steps
+
+1. Record the real capital deposit, connect the Etsy shop and import the first statement so the Command Center shows real data.
+2. Unify `working_capital` with the capital policy and apply the reserve to supplier order submission.
+3. Sync visits from a permitted source or make manual entry faster; add simple significance guidance to experiments.
+4. Use a permitted customer-review source (the owner's own shop reviews through the Etsy API) for the "complaints" field.
+5. Type the client pages (generated API types) and split the largest page files.
+
+# Part 0b. V3 master plan progress (2026-11-26): Phase A done
+
+The owner's V3 plan (phases A–H) is tracked in `DEVELOPMENT_ROADMAP.md`; readiness is explained in `BUSINESS_READINESS.md`.
+**Development spending is exactly $0. The $100 is a plan until the owner records a real deposit after activating Commercial Mode.**
+
+**Development Mode (default) and Commercial Mode** (`services/business.py`, settings section `business`). Development Mode outranks every
+other switch: `guard.authorize` refuses every live action (before the live latch), `costs.allowed` refuses every paid, chargeable or unknown
+operation even with Free Mode off or an exception (a confirmed paid action is allowed only in the practice workspace, where nothing is
+charged), and `costs.gate_http` refuses non-GET requests to marketplace and supplier hosts (except shipping quotes, cost estimates, searches and
+OAuth token exchange). Every refusal is audited (category `development_mode`). Commercial Mode: owner only, phrase `ACTIVATE COMMERCIAL MODE`,
+critical readiness checks passed, a real deposit recorded, every disclosed risk acknowledged, fees reviewed; it opens nothing by itself. Any
+operator can lock back instantly.
+
+**Single capital authority** (`services/capital.py`): `general.working_capital` was removed. Definitions: planned capital (policy), deposits
+(ledger `capital`), withdrawals (ledger `withdrawal`, never an expense), revenue, expenses, contribution, realized profit, pending payouts (never
+spendable), committed (supplier orders in progress + commitments committed/unknown), reserved (commitments reserved), total capital = starting +
+realized − withdrawals, available cash = total − pending − committed − reserved, spendable = available − protected reserve. Cash-flow forecasts,
+supplier-order checks, publishing, experiments, setup and the Command Center all use it.
+
+**Reservations** (`commitments` table, migration 0005): reserved → committed → settled, or released / unknown; one row per key; all spending
+decisions in a workspace serialised by an advisory lock. Publishing reserves the listing fee at confirmation, commits it when calling Etsy,
+settles it and books the fee in the ledger on success, releases it on a clean failure and marks it unknown on an ambiguous one (the workflow
+then refuses to retry until the owner resolves it in Finance). An unknown listing fee blocks publishing (`fee_unknown`); it is never zero.
+
+**Launch readiness** (`services/readiness.py`, `/readiness`, Command Center summary): 33 checks in six categories with statuses Passed, Failed,
+Not tested, Awaiting credentials, Requires owner action, Deferred production verification, Not applicable; evidence from real state or from
+JUnit files written by `scripts/verify.ps1` into `verification/`. Never 100% while a critical item blocks. Stage labels distinguish development
+complete, ready for controlled production verification and commercially validated (always false before real sales).
+
+**Other**: the assistant needs an operator (viewers cannot spend AI capacity). E2E tests point Ollama at a dead port so they never depend on
+the PC's local model. New endpoints: `GET /api/business`, `POST /api/business/activate`, `POST /api/business/lock`, `GET /api/readiness`,
+`GET /api/capital/commitments`, `POST /api/capital/commitments/{cid}/resolve`, `POST /api/capital/withdrawal`. Setup accepts `planned_capital`.
+Tests: `backend/tests/test_v3.py` (21). Not done: phases B3–H (see the roadmap); listing renewal is not offered, so it has no reservation path.
 
 # Part 1. Explanation
 
@@ -88,9 +235,62 @@ preview; a next-step box and checklist on each product; "Prepare everything for 
 nothing); plain-language verdicts; explained words; errors with a button that fixes them; Ctrl+K search; a phone tab bar; simple and full view;
 sample data and "clear practice data" (simulation rows only); one-click exchange rates including MAD; `Start.cmd` for double-click start.
 
+## 5c. Simple Mode and automated workflow (2026-11-26)
+
+The default experience. The owner's normal work: **Generate Product Ideas** → **Create this product** → **Copy master prompt** into ChatGPT →
+drop the pictures into the upload area → read the preview, type one sentence about their own creative part → **Publish to Etsy** and confirm.
+Full description in `docs/SIMPLE_WORKFLOW.md`.
+
+- **Six sections**: Dashboard, Discover Products, Create & Publish, Products, Orders, Settings (with an eight-step guided setup at `/setup`).
+  Every other tool is under "More tools" or in **Advanced Mode** (top-bar button). Nothing was removed.
+- **Durable workflows** (`services/workflow.py`, table `workflows`): ordered steps with their own status, run by the job `workflow.run`;
+  resumable (Continue), idempotent, continued after a restart, cancellable, stopped between steps by the emergency stop. Optional steps
+  (Etsy category, marketing) cannot block publishing. External steps keep `guard.once`, so an interrupted Etsy or supplier call is
+  reconciled by a person, never repeated.
+- **discover**: reuses data newer than `market.stale_after_hours` (24), otherwise runs the existing market collection first; then ideas
+  (AI, or rules without AI), scoring, gates, ranking; shows `automation.opportunities_per_run` (5) ideas as cards with price, cost,
+  profit, margin, competition, trend, score, risks, supplier, evidence and score breakdown; lists what could not be measured. Rejected
+  ideas never return.
+- **prepare** (on Create this product): specs and positioning, supplier choice with reasons and alternatives, price and profit (Decimal),
+  digital deliverable (planner PDF or budget workbook), Etsy category when Etsy is connected, listing with FAQs, versioned ChatGPT
+  prompts, social posts, readiness. Approves nothing.
+- **ChatGPT prompts** (`services/creative.py`, table `prompt_sets`): creative brief (concept, palette, typography, mood, identity,
+  technical sizes, things to avoid), a self-contained master prompt asking for separate images with fixed file names, one prompt per
+  image, a product-specific checklist separating production artwork from listing and marketing pictures. No paid image API needed.
+- **Uploads** (`services/intake.py`): many files at once; originals kept; role from file name then properties; uncertain ones wait for the
+  owner; duplicate, format, print-resolution, transparency and size checks; no silent upscaling; AI disclosure added automatically.
+- **Readiness** (`launch.readiness`): Ready to publish / Action required / Blocked in plain words, each with a direct fix, recomputed on
+  every change without writing anything (`compliance.collect`).
+- **publish**: the owner confirms the exact preview (fingerprint `preview_hash`) and types the contribution; then supplier product →
+  Etsy draft (resumes an existing one) → publish → `getListing` must say active → URL saved. A change after confirmation stops it.
+- **Orders** in Simple Mode show New, Processing, In production, Shipped, Completed, Action required.
+
+## 5d. Free Mode (2026-11-26, default)
+
+The owner wants no expense before selling except Etsy fees they approve. Full detail in `docs/FREE_MODE.md`.
+
+- `services/costs.py` classifies every outside operation as free, quota, chargeable, paid or unknown (unknown = paid). In Free Mode only free and
+  quota run. Etsy publish/renew and supplier orders are paid actions confirmed one at a time by the owner, never automatic. Other paid services
+  need a standing exception typed by the owner (`ALLOW COSTS`), never usable by scheduled jobs (contextvar `costs.AUTOMATIC`, set by the job runner).
+- Enforcement points: AI router (`chain` puts installed Ollama models first and drops paid providers; `_call` checks again; image APIs refused),
+  `guard.authorize` (all Etsy and supplier writes), market source readiness, Etsy client renewal guard, and `services/http.request`, which refuses
+  unclassified or paid hosts before sending.
+- Budgets in Free Mode (`settings.free_limits`): AI limits 0 (owner limits apply only if an AI provider is allowed), ad budget 0, assumed ad cost 0%,
+  automatic supplier submission off, publish confirmation on.
+- Local AI: `services/ai/local.py` reads memory/GPU and installed models and picks per tier; no automatic downloads. This PC: 15.8 GB RAM,
+  i5-8365U, integrated graphics, qwen2.5:7b installed.
+- Free sources that answer 402 are switched off with a notice; quota warning at 80% (Alura). Ideas rank digital first in Free Mode and show the
+  kind of evidence, whether free tools suffice, and a working-capital warning for print on demand.
+- Preview shows the cost of publishing (listing fee), that auto-renew is off, and the charges after each sale.
+- Pages: Costs & Free Mode (`/costs`): status, monthly costs by kind, quotas, local AI, every service with its class, Etsy fees, blocked attempts.
+- `scripts/dev.ps1` starts Ollama; `scripts/autostart.ps1` adds a sign-in shortcut. Preview watermark for digital listing pictures; TikTok posts.
+
 ## 6. Pages
 
-Overview, Market Intelligence, Product Opportunities, Design Studio, Mockup Studio, Product Pipeline, Listings, Suppliers, Orders, Customer
+**V2 (current):** see Part 0, section 0.3. The list below describes the pages before V2; they all still exist under the eight sections.
+
+Before V2, Simple Mode: Dashboard, Discover Products, Create & Publish, Products, Orders, Settings, Setup; the product workspace has Product information,
+Image prompts, Upload images & files, Preview & publish and Marketing. Advanced Mode: Overview, Market Intelligence, Product Opportunities, Design Studio, Mockup Studio, Product Pipeline, Listings, Suppliers, Orders, Customer
 Service, Marketing, Finance, AI Business Analyst, Automations, Activity Logs, Settings, plus a global assistant. Each product has a workspace
 at `/products/[id]`: Design, Files (digital only), Images, Costs & supplier, Listing & approval, Log.
 
@@ -106,7 +306,9 @@ at `/products/[id]`: Design, Files (digital only), Images, Costs & supplier, Lis
 
 ## 8. Evidence that it works
 
-- 197 backend tests passed on real PostgreSQL with external HTTP mocked. 20 Chrome tests passed on the full stack in simulation.
+- 270 backend tests passed on real PostgreSQL with external HTTP mocked (25 cover Simple Mode, including a live publish against mocked Etsy
+  with a timeout, a refused repeat, manual reconciliation and resume). 33 Chrome tests passed on the full stack in simulation (8 cover Simple
+  Mode for a printed and a digital product, from the dashboard to Products).
 - Type check, lint, production build and migration drift were clean. A backup was restored and checked.
 - Real local AI (Ollama, qwen2.5:7b) produced ideas, a listing, a customer reply and an assistant answer; 1 to 4 minutes each.
 - Bugs found by viewing the running app and then fixed: zero fees on orders dated before the fee rows, circular profitability gate, lost fee
@@ -129,7 +331,11 @@ Actions, S3, Celery, the ECB refresh. Gelato is experimental (orders only). The 
 
 - The scheduler generates ideas, synchronises and prepares orders, refreshes tracking and runs the analyst. It does **not** generate designs, mockups or
   listings on a schedule; the owner starts them, and one click prepares pictures, text and checks for an approved design.
-- No direct Google Trends, Pinterest, eRank or social network integration: CSV, manual entry or copy and paste.
+- Market data: key-free sources (holidays, Google Trending feed, Wikimedia, Printful catalogue) run without setup; Alura, Pinterest Trends,
+  DataForSEO and Printify need the owner's keys. There is no Google Trends API, eRank API or Keyword Planner access (see docs/MARKET_DATA.md).
+- Simple Mode was tested only in practice mode and with mocked Etsy; no real ChatGPT pictures, no real supplier product, no real Etsy listing.
+- Image role recognition uses file names and image properties, not visual analysis. Size guides are not generated for ChatGPT; the app draws
+  them only from entered measurements (Advanced view).
 - Etsy: no inventory synchronisation, no editing of an already published listing except price, no listing videos, no attribute properties, no EU GPSR
   fields, one variation property. Existing shop listings can be read through the API, but no page shows them. Several shops can be stored, but the
   first one is used and there is no selector.
@@ -298,6 +504,9 @@ Totals: .github 74, backend 12786, docs 83, frontend 4397, root 739, scripts 179
 - **shops**: environment, etsy_shop_id, etsy_user_id, name, currency, scopes, token, token_expires_at, status, config, last_sync_at
 - **supplier_items**: environment, provider, external_id, variant, product_type, title, print_provider, currency, production_cost, shipping_cost, regions, delivery_days_min, delivery_days_max, in_stock, reliability, reliability_source, nature, source, specs, retrieved_at
 - **users**: email, name, password_hash, role, is_active
+- **workflows** (migration 0003): environment, kind (discover, prepare, publish), entity_type, entity_id, status, steps, params, result, message, job_id, started_by, finished_at
+- **prompt_sets** (migration 0003): product_id → products, version, direction, brief, master, prompts, checklist, origin, active, author
+- **collection_runs**, **data_sources**, **source_calls**, **keyword_candidates** (migration 0002, market data collection; see docs/MARKET_DATA.md); observations gained scope, observed_on, expires_at, run_id, fingerprint
 - **auth_sessions**: user_id → users, token_digest, csrf_digest, expires_at
 - **observations**: environment, import_id → research_imports, keyword, metric, value, unit, period, country, source, source_detail, retrieved_at, confidence, nature
 - **orders**: environment, shop_id → shops, external_id, ordered_at, status, issues, currency, subtotal, shipping_charged, tax, discount, total, refunded, buyer, country, buyer_message, ship_by, shipped_at, tracking_code, tracking_carrier, tracking_synced, profit, source
@@ -362,12 +571,21 @@ Every table also has `id` (32-character hex), `created_at`, `updated_at`.
 - **taxonomy**: `GET /api/taxonomy`
 - **users**: `GET/POST /api/users`; `POST /api/users/{uid}/active`
 
-156 operations in total.
+- **simple** (Simple Mode): `GET /api/simple/home`; `GET/POST /api/simple/discover`; `POST /api/simple/ideas/{oid}/create`; `POST /api/simple/ideas/{oid}/{save|reject|restore}`; `GET /api/simple/products`; `GET/PATCH /api/simple/products/{pid}`; `POST /api/simple/products/{pid}/prepare`; `POST /api/simple/products/{pid}/prompts`; `POST /api/simple/products/{pid}/prompts/{key}/regenerate`; `GET /api/simple/products/{pid}/prompts/history`; `POST /api/simple/products/{pid}/upload`; `POST /api/simple/products/{pid}/assign`; `POST /api/simple/images/{iid}/role`; `POST /api/simple/products/{pid}/fix`; `GET /api/simple/products/{pid}/preview`; `POST /api/simple/products/{pid}/publish`; `POST /api/simple/workflows/{wid}/{resume|cancel}`; `GET /api/simple/orders`; `GET/PUT /api/simple/setup`
+- **business (V2)**: `GET /api/command`; `GET /api/system/features`; `GET /api/lifecycle`; `GET /api/capital`; `PUT /api/capital/policy`; `POST /api/capital/deposit`; `POST /api/capital/scenarios`; `GET /api/intel/opportunities`; `GET /api/intel/opportunities/{oid}`; `POST /api/intel/opportunities/{oid}/decide`; `GET /api/performance`; `POST /api/performance/products/{pid}/state`; `PUT /api/performance/products/{pid}/time`; `POST /api/experiments`; `POST /api/experiments/{eid}/start`; `POST /api/experiments/{eid}/conclude`; `GET /api/decisions`; `GET /api/listings/export.csv`
+- **costs**: `GET /api/costs`; `GET /api/costs/local-ai`; `PUT /api/costs/free-mode`; `PUT /api/costs/exceptions`
+- **market**: `POST /api/market/collect`; `GET /api/market/runs`; `GET /api/market/runs/{rid}`; `POST /api/market/runs/{rid}/cancel`; `GET /api/market/candidates`; `GET /api/market/sources`; `PUT /api/market/sources/{key}`; `POST /api/market/sources/{key}/test`; `POST /api/market/etsy-permission`; `GET /api/market/status`
+
+156 operations before the market data and Simple Mode updates, which added about 30.
 
 ## D. Settings and their defaults
 
-- **experience**: onboarded=False, simple=True
-- **general**: workspace='simulation', reporting_currency='USD', seller_country='MA', payout_currency='MAD', listing_currency='USD', brand_voice='Warm, clear and specific. No hype.', shop_policies='', working_capital='0', payout_delay_days=7, payout_reserve_percent='0', buyer_data_retention_days=90
+- **business** (V3): mode='development', activated_at='', activated_by='', risks_acknowledged=[], fees_reviewed_at=''
+- **capital** (V2): starting_capital=100, reserve_minimum=80, listing_budget=5, experiment_budget=5, contingency_budget=10, advertising_budget=0, software_budget=0, min_margin_digital=60, min_margin_pod=25, min_contribution=3, max_reinvest_percent=50, min_visits_for_decision=100, min_days_for_decision=30
+- **free**: enabled=True, exceptions=[], quota_warn_percent=80 (Free Mode; budgets forced to zero while on)
+- **experience**: onboarded=False, simple=True (Simple Mode is the default)
+- **market**: schedule_enabled=False, every_hours=24, schedule_period='today', max_keywords=20, use_ai=True, stale_after_hours=24
+- **general**: workspace='simulation', reporting_currency='USD', seller_country='MA', payout_currency='MAD', listing_currency='USD', brand_voice='Warm, clear and specific. No hype.', shop_policies='', payout_delay_days=7, payout_reserve_percent='0', buyer_data_retention_days=90
 - **scoring**: demand=25, margin=25, competition=20, differentiation=15, reliability=10, seasonality=5, demand_volume_cap=20000, competition_listing_cap=500000, target_margin_percent='45'
 - **preferences**: min_margin_percent='20', min_profit='3', max_production_cost='30', target_countries=['US', 'GB'], niches=[], business_models=['pod', 'digital'], risk_tolerance='low', expected_ad_cost_percent='5'
 - **automation**: mode='semi', emergency_stop=False, live_actions_enabled=False, research_interval_hours=24, opportunities_per_run=5, max_daily_designs=10, max_daily_drafts=5, require_publish_confirmation=True, auto_prepare_fulfillment=True, auto_submit_fulfillment=False, auto_sync_tracking=False, max_order_cost='60', daily_supplier_limit='150', max_financial_exposure='500', ai_daily_limit='2', ai_monthly_limit='30', ai_confirm_above='0.25', ad_monthly_limit='0', max_refund_without_approval='0'

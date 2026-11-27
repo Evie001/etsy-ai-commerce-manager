@@ -15,6 +15,7 @@ from ..core.config import get_config
 from ..core.errors import AppError
 from ..models import (
     Asset,
+    CollectionRun,
     ComplianceReport,
     Design,
     DesignVersion,
@@ -84,8 +85,8 @@ def research_home(db: Db, user: Viewer, q: str = ""):
 
 @api.get("/research/trend")
 def research_trend(db: Db, user: Viewer, keyword: str):
-    s = research.trend_series(db, S.workspace(db), keyword)
-    return {"series": [{"period": p, "value": v} for p, v in s], "seasonality": research.seasonality(s), "momentum_percent": research.momentum(s)}
+    _, measures, s = research.best_series(db, S.workspace(db), [keyword]) or (keyword, "", [])
+    return {"measures": measures, "series": [{"period": p, "value": v} for p, v in s], "seasonality": research.seasonality(s), "momentum_percent": research.momentum(s)}
 
 
 @api.post("/research/import")
@@ -137,7 +138,9 @@ class Keywords(BaseModel):
 
 @api.post("/research/etsy")
 def research_etsy(body: Keywords, db: Db, user: Operator):
+    from ..services.market.sources import require_etsy_permission
     from ..services.platform import require_credential
+    require_etsy_permission(db)
     require_credential(db, "etsy")
     return row(jobs.enqueue(db, "research.etsy_snapshot", body.model_dump()))
 
@@ -204,7 +207,7 @@ def _apply(o: Opportunity, b: OppIn) -> None:
 
 
 @api.get("/opportunities")
-def list_opps(db: Db, user: Viewer, status: str = "", model: str = "", eligible: bool | None = None, q: str = ""):
+def list_opps(db: Db, user: Viewer, status: str = "", model: str = "", eligible: bool | None = None, q: str = "", run: str = ""):
     st = select(Opportunity).where(Opportunity.environment == S.workspace(db))
     if status:
         st = st.where(Opportunity.status == status)
@@ -214,6 +217,9 @@ def list_opps(db: Db, user: Viewer, status: str = "", model: str = "", eligible:
         st = st.where(Opportunity.eligible == eligible)
     if q:
         st = st.where(Opportunity.name.icontains(q, autoescape=True))
+    if run:
+        r = db.get(CollectionRun, run)
+        st = st.where(Opportunity.id.in_([x["id"] for x in (r.summary if r else {}).get("opportunities", [])]))
     return [row(o, type_label=get_type(o.product_type).label) for o in db.scalars(st.order_by(Opportunity.eligible.desc(), Opportunity.score.desc()).limit(200))]
 
 
@@ -628,7 +634,7 @@ def all_listings(db: Db, user: Viewer, status: str = "", q: str = ""):
         st = st.where(Listing.status == status)
     if q:
         st = st.where(Listing.title.icontains(q, autoescape=True))
-    return [row(li, product_name=p.name, sku=p.sku, thumb=product_view(db, p)["thumb"]) for li, p in
+    return [row(li, product_name=p.name, sku=p.sku, product_type=p.product_type, environment=p.environment, thumb=product_view(db, p)["thumb"]) for li, p in
             db.execute(st.order_by(Listing.updated_at.desc()).limit(200)).all()]
 
 

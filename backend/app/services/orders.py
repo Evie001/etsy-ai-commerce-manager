@@ -329,7 +329,7 @@ def submit(db: Session, o: Order, actor: str, automatic: bool = False) -> Fulfil
     g = S.load(db, S.General)
     cost = finance.convert(db, f.cost, f.currency, g.reporting_currency)
     try:
-        guard.check_supplier_budget(db, o.environment, cost, finance.available_capital(db, o.environment))
+        guard.check_supplier_budget(db, o.environment, cost)
     except Blocked as e:
         audit(db, "guard", "supplier.submit_order", actor=actor, entity=o, summary=e.message, outcome="blocked")
         notify(db, f"Order {o.external_id} blocked", e.message, "warning", "/orders", f"blk-{o.id}-{e.code}")

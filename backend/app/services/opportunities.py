@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from ..core.errors import AppError, Blocked
 from ..models import Observation, Opportunity, Product, SupplierItem, new_id, utcnow
-from . import compliance, finance, research
+from . import capital, compliance, finance, research
 from . import settings as S
 from .ai import router
 from .catalog import TYPES, get_type
@@ -110,10 +110,10 @@ def evaluate(db: Session, o: Opportunity) -> Opportunity:
                        "cost_source": "supplier", "cost_nature": sup.nature,
                        "cost_detail": f"{sup.provider} {sup.print_provider} {sup.title} {sup.variant}".strip()}
             o.supplier = sup.provider
-    price_obs = _best_obs(db, env, kws, "price_median", max)
+    price_obs = _best_obs(db, env, kws, "price_median", max) or _best_obs(db, env, kws, "price_average", max)
     if not inputs.get("price") and price_obs and price_obs.unit in finance.CURRENCIES:
         inputs |= {"price": str(finance.convert(db, price_obs.value, price_obs.unit, g.listing_currency).quantize(ROUND)),
-                   "price_source": f"Median observed price ({price_obs.source_detail})", "price_nature": "estimated",
+                   "price_source": f"{'Median' if price_obs.metric == 'price_median' else 'Average'} market price ({price_obs.source_detail})", "price_nature": "estimated",
                    "price_auto": True}
     o.economics = {}
     have_cost = digital or (inputs.get("production_cost") is not None and inputs.get("shipping_cost") is not None)
@@ -146,6 +146,10 @@ def evaluate(db: Session, o: Opportunity) -> Opportunity:
                                evidence=evidence, nature=nature, confidence=confidence, observation_ids=list(ids)))
     vol = _best_obs(db, env, kws, "search_volume", max)
     tr = next(((k, s) for k in kws if (s := research.trend_series(db, env, k))), None)
+    general = research.best_series(db, env, kws)  # Google Trends, then Google volumes, then Wikipedia; always labelled
+    gvol = _best_obs(db, env, kws, "google_searches", max)
+    pin = _best_obs(db, env, kws, "pinterest_growth", max)
+    used = [vol]
     if vol:
         v = _clamp(100 * math.log10(float(vol.value) + 1) / math.log10(sc.demand_volume_cap + 1))
         ev, mom = f"{vol.value:.0f} searches/month for “{vol.keyword}” ({vol.source_detail})", None
@@ -156,6 +160,18 @@ def evaluate(db: Session, o: Opportunity) -> Opportunity:
     elif tr:
         add("demand", _clamp(sum(x for _, x in tr[1][-13:]) / len(tr[1][-13:])) * 0.6,
             f"Relative interest only for “{tr[0]}” (no volume data, capped at 60)", "observed", "low")
+    elif gvol:
+        used.append(gvol)
+        add("demand", 0.7 * _clamp(100 * math.log10(float(gvol.value) + 1) / math.log10(sc.demand_volume_cap + 1)),
+            f"{gvol.value:.0f} Google searches/month for “{gvol.keyword}”. Not Etsy demand, so capped at 70 ({gvol.source_detail})",
+            gvol.nature, "low", [gvol.id])
+    elif pin:
+        used.append(pin)
+        add("demand", 0.45 * _clamp(50 + float(pin.value) / 4),
+            f"Pinterest searches for “{pin.keyword}” changed {pin.value:+.0f}%. A direction, not a volume, so capped at 45", pin.nature, "low", [pin.id])
+    elif general and general[1].startswith("Wikipedia") and (mom := research.wiki_change(general[2])) is not None:
+        add("demand", 0.35 * _clamp(50 + mom), f"Wikipedia interest in “{general[0]}” changed {mom:+.0f}% on the same months last year. General curiosity, "
+            "not shopping demand, so capped at 35", "estimated", "low")
     else:
         add("demand", None, "No search volume or trend data imported for these keywords")
     comp = _best_obs(db, env, kws, "competition_listings", min)
@@ -186,10 +202,11 @@ def evaluate(db: Session, o: Opportunity) -> Opportunity:
         add("reliability", float(sup.reliability), f"{sup.provider}: {sup.reliability_source}", "observed", "medium")
     else:
         add("reliability", None, "No documented supplier reliability figure")
-    season = research.seasonality(tr[1]) if tr else None
+    season = research.seasonality(general[2]) if general else None
     if season:
         add("seasonality", _clamp(100 - season["variation"] * 125),
-            f"Month-to-month variation {season['variation']:.2f}, peak in month {season['peak_month']}", "observed", "medium")
+            f"{general[1]}: month-to-month variation {season['variation']:.2f}, peak in month {season['peak_month']}", "observed",
+            "medium" if general[1].startswith("Google Trends") else "low")
     else:
         add("seasonality", None, "Needs about a year of trend data")
     total = sum(c.weight * (c.value or 0) for c in comps) / 100
@@ -203,7 +220,8 @@ def evaluate(db: Session, o: Opportunity) -> Opportunity:
                                                              else "high")}
     o.evidence = [{"id": ob.id, "keyword": ob.keyword, "metric": ob.metric, "value": str(ob.value), "unit": ob.unit,
                    "source": ob.source_detail or ob.source, "retrieved_at": ob.retrieved_at.isoformat(),
-                   "confidence": ob.confidence, "nature": ob.nature} for ob in (vol, comp, price_obs) if ob]
+                   "confidence": ob.confidence, "nature": ob.nature} for ob in (*used, comp, price_obs) if ob]
+    o.data_expired = False
     o.filters = _filters(db, o, pref, margin)
     o.eligible = all(f["status"] != "fail" for f in o.filters)
     return o
@@ -232,16 +250,60 @@ def _filters(db: Session, o: Opportunity, pref: S.Preferences, margin: Decimal |
              if o.inputs.get("price_circular") else "Profitability cannot be calculated yet. Add cost data.")
     else:
         profit = D(o.economics["contribution_profit"])
-        ok = margin >= pref.min_margin_percent and profit >= pref.min_profit
+        pol = capital.policy(db)
+        floor = max(pref.min_margin_percent, capital.margin_floor(db, o.business_model))
+        least = max(pref.min_profit, pol.min_contribution)
+        ok = margin >= floor and profit >= least
         gate("Minimum profitability", "pass" if ok else "fail",
-             f"{margin}% margin and {profit} {o.economics['currency']} profit against minimums of "
-             f"{pref.min_margin_percent}% and {pref.min_profit}")
+             f"{margin}% margin and {profit} {o.economics['currency']} profit per sale against your minimums of "
+             f"{floor}% ({'digital' if o.business_model == 'digital' else 'physical'}) and {least}")
     cost = D(o.inputs.get("production_cost") or 0)
+    # Working capital: what must be paid before the first payout, measured against cash above the reserve.
+    need = working_capital(db, o)
+    why = capital.check_spend(db, o.environment, "listing", need["listing_fee"]) if need["listing_fee"] else []
+    upfront = need["per_order"]
+    pos = capital.position(db, o.environment)
+    if o.business_model != "digital" and not upfront:
+        gate("Capital policy", "review", "The supplier cost is unknown, so the money needed before the first payout is unknown")
+    elif upfront > pos["spendable"]:
+        gate("Capital policy", "fail", f"Each order needs about {upfront} paid to the supplier before Etsy pays you, but only "
+             f"{pos['spendable']} {pos['currency']} is available above your reserve of {pos['reserve_minimum']}")
+    elif why:
+        gate("Capital policy", "review", "; ".join(why))
+    else:
+        gate("Capital policy", "pass", f"Fits your capital policy: about {need['total']} {pos['currency']} needed before the first payout")
     if cost > pref.max_production_cost:
         gate("Maximum production cost", "fail", f"{cost} exceeds {pref.max_production_cost}")
     if o.business_model not in pref.business_models:
         gate("Business model", "fail", "Not enabled in your preferences")
     return out
+
+
+def working_capital(db: Session, o: Opportunity) -> dict[str, Any]:
+    """Money needed before the first Etsy payout: the listing fee, plus one order's supplier cost for physical products."""
+    g = S.load(db, S.General)
+    fee = None
+    rules = finance.active_rules(db, g.seller_country, utcnow().date())
+    if (r := rules.get("listing")) and r.fixed_amount:
+        fee = finance.convert(db, r.fixed_amount, r.fixed_currency, g.reporting_currency)
+    per_order = D(0)
+    if o.business_model != "digital":
+        pc, sc = o.inputs.get("production_cost"), o.inputs.get("shipping_cost")
+        if pc is not None and sc is not None:
+            per_order = finance.convert(db, D(pc) + D(sc), g.listing_currency, g.reporting_currency)
+    fee = finance.q(fee or D(0))
+    return {"listing_fee": fee, "per_order": finance.q(per_order), "total": finance.q(fee + per_order),
+            "currency": g.reporting_currency, "note": "Digital: only the listing fee." if o.business_model == "digital" else
+            "Listing fee plus one order's production and shipping, paid before Etsy pays you. Samples are extra."}
+
+
+def find_twin(db: Session, env: str, product_type: str, keywords: list[str]) -> Opportunity | None:
+    """An opportunity for the same product that already targets the same main keyword, whatever was decided about it."""
+    for o in db.scalars(select(Opportunity).where(Opportunity.environment == env, Opportunity.product_type == product_type)
+                        .order_by(Opportunity.created_at.desc())):
+        if keywords and o.keywords and o.keywords[0] == keywords[0]:
+            return o
+    return None
 
 
 # ---- AI generation -------------------------------------------------------------------------------
@@ -250,6 +312,7 @@ class Idea(BaseModel):
     business_model: Literal["pod", "digital", "craft_supply"]
     product_type: str
     audience: str = Field(max_length=400)
+    problem: str = Field("", max_length=400)  # the customer problem the product solves
     keywords: list[str] = Field(min_length=1, max_length=8)
     concept: str = Field(min_length=20, max_length=1200)
     differentiation: str = Field(max_length=800)
@@ -262,9 +325,12 @@ class Ideas(BaseModel):
     ideas: list[Idea] = Field(min_length=1, max_length=20)
 
 
-def generate(db: Session, count: int, *, niche: str = "", confirmed: bool = False) -> tuple[list[Opportunity], Any]:
+def generate(db: Session, count: int, *, niche: str = "", confirmed: bool = False, keywords: list[str] | None = None,
+             run_id: str | None = None) -> tuple[list[Opportunity], Any]:
     env, pref = S.workspace(db), S.load(db, S.Preferences)
-    table = research.keyword_table(db, env, niche, limit=60)
+    table = research.keyword_table(db, env, niche, limit=60 if keywords is None else 2000)
+    if keywords is not None:
+        table = [r for r in table if r["keyword"] in set(keywords)][:60]
     if not table:
         raise AppError("no_research", "Import or enter market research first. Opportunities are only generated from data.",
                        status=409)
@@ -275,7 +341,7 @@ def generate(db: Session, count: int, *, niche: str = "", confirmed: bool = Fals
             ids[short] = m["id"]
             ev.append(f"{short} | {r['keyword']} | {metric} = {m['value']} {m['unit']} | {m['nature']} | {m['source']}")
         if r.get("trend"):
-            ev.append(f"   {r['keyword']} trend momentum: {r['trend']['momentum_percent']}")
+            ev.append(f"   {r['keyword']} | {r['trend']['measures']} change on last year: {r['trend']['year_percent']}% | last quarter: {r['trend']['momentum_percent']}%")
         if n > 60:
             break
     types = [t.key for t in TYPES.values() if t.model in pref.business_models]
@@ -285,7 +351,7 @@ def generate(db: Session, count: int, *, niche: str = "", confirmed: bool = Fals
         for r in table[:count]:
             t = types[len(out) % len(types)]
             out.append(Idea(name=f"[Simulated] {r['keyword'].title()} {get_type(t).label}", business_model=get_type(t).model,
-                            product_type=t, audience="Simulated audience", keywords=[r["keyword"]],
+                            product_type=t, audience="Simulated audience", problem="Simulated problem", keywords=[r["keyword"]],
                             concept=f"Simulated concept for testing the workflow around {r['keyword']}.",
                             differentiation="Simulated differentiation", differentiation_rating=50,
                             risks=["Simulated output: not market advice"], evidence_ids=[]))
@@ -295,7 +361,7 @@ def generate(db: Session, count: int, *, niche: str = "", confirmed: bool = Fals
         variables=dict(count=count, models=", ".join(pref.business_models), types=", ".join(types),
                        niches=niche or ", ".join(pref.niches) or "any", risk=pref.risk_tolerance),
         schema=Ideas, untrusted={"evidence": "\n".join(ev)}, simulate=sim, confirmed=confirmed)
-    made = []
+    made, known = [], 0
     for i in res.value.ideas[:count]:
         if i.product_type not in TYPES:
             continue
@@ -305,28 +371,38 @@ def generate(db: Session, count: int, *, niche: str = "", confirmed: bool = Fals
         words = set(compliance.normalise(f"{i.name} {' '.join(i.keywords)}").split()) - GENERIC
         cited = [db.get(Observation, ids[x]).keyword for x in i.evidence_ids if x in ids]
         linked = [k for k in dict.fromkeys(cited) if len(set(k.split()) & words) >= min(2, len(k.split()))]
-        o = Opportunity(environment=env, name=i.name, business_model=t.model, product_type=t.key, category=t.etsy_category,
-                        audience=i.audience, keywords=list(dict.fromkeys([*linked, *(research.norm_kw(k) for k in i.keywords)]))[:10], concept=i.concept,
+        if run_id and (twin := find_twin(db, env, t.key, [*linked, *(research.norm_kw(k) for k in i.keywords)])):
+            known += 1
+            if twin.status in ("new", "saved") and twin not in made:
+                made.append(evaluate(db, twin))  # refresh what is already there instead of adding a near-copy
+            continue  # rejected or approved earlier: that decision stands
+        # Topic interest (such as Wikipedia views) applies when the idea is plainly about that topic.
+        topics = [r["keyword"] for r in table if r.get("trend") and keywords is not None
+                  and set(r["keyword"].split()) <= words and r["keyword"] not in linked][:3]
+        o = Opportunity(environment=env, run_id=run_id, name=i.name, business_model=t.model, product_type=t.key, category=t.etsy_category,
+                        audience=i.audience, keywords=list(dict.fromkeys([*linked, *(research.norm_kw(k) for k in i.keywords)]))[:10 - len(topics)] + topics, concept=i.concept,
                         differentiation=i.differentiation, risks=i.risks, origin="ai",
-                        inputs={"differentiation_rating": i.differentiation_rating,
+                        inputs={"differentiation_rating": i.differentiation_rating, "problem": i.problem,
                                 "cited_evidence": [ids[x] for x in i.evidence_ids if x in ids],
                                 "generated_by": f"{res.provider}/{res.model}", "simulated": res.simulated})
         db.add(o)
         db.flush()
         made.append(evaluate(db, o))
-    if not made:
+    if not made and not known:
         raise AppError("no_ideas", "The model returned no usable ideas. Try a different niche or model.")
     audit(db, "research", "generate_opportunities", summary=f"{len(made)} ideas from {res.provider}/{res.model}")
     return made, res
 
 
 # ---- decisions -----------------------------------------------------------------------------------
-def decide(db: Session, o: Opportunity, status: str, actor: str) -> Product | None:
-    if status not in ("approved", "rejected", "saved", "new"):
+def decide(db: Session, o: Opportunity, status: str, actor: str, reason: str = "") -> Product | None:
+    if status not in ("approved", "rejected", "saved", "new", "monitoring", "insufficient"):
         raise AppError("bad_status", "Unknown decision")
     if o.status == "approved":
         raise AppError("already_approved", "This opportunity already became a product")
     if status == "approved":
+        if o.data_expired and not o.inputs.get("price"):
+            raise Blocked("data_expired", "The licensed figures behind this idea have been deleted. Fetch market data again, or enter your own price.")
         evaluate(db, o)
         fails = [f for f in o.filters if f["status"] == "fail"]
         if fails:
@@ -334,6 +410,12 @@ def decide(db: Session, o: Opportunity, status: str, actor: str) -> Product | No
                                                                                        for f in fails), fails)
     o.status, o.decided_by, o.decided_at = status, actor, utcnow()
     audit(db, "opportunity", status, actor=actor, entity=o, summary=o.name)
+    from . import lifecycle
+    lifecycle.record(db, env=o.environment, entity_type="opportunity", entity_id=o.id, name=o.name,
+                     decision=lifecycle.OPP_STATUS.get(status, status), reason=reason, actor=actor,
+                     evidence={"score": str(o.score), "eligible": o.eligible, "confidence": (o.scoring or {}).get("confidence"),
+                               "margin": (o.economics or {}).get("margin_percent"), "evidence": o.evidence[:6],
+                               "failed_checks": [f["name"] for f in o.filters if f["status"] == "fail"]})
     if status != "approved":
         return None
     i = o.inputs

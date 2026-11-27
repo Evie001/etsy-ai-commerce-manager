@@ -64,6 +64,8 @@ def enqueue(db: Session, kind: str, params: dict | None = None, *, entity: Any =
         raise AppError("unknown_job", f"Unknown job kind {kind}")
     if trigger == "schedule" and S.load(db, S.Automation).emergency_stop:
         raise AppError("emergency_stop", "Emergency stop is active")
+    if kind == "research.collect":
+        dedupe = "collect"  # manual and scheduled collections never overlap
     if dedupe:
         db.execute(text("select pg_advisory_xact_lock(hashtext(:k))"), {"k": "job:" + dedupe})
         existing = db.scalar(select(Job).where(Job.dedupe_key == dedupe,
@@ -96,6 +98,8 @@ def execute(job_id: str) -> None:
         if not claimed:
             return
         job = db.get(Job, job_id)
+        from .costs import AUTOMATIC
+        token = AUTOMATIC.set(job.trigger == "schedule")  # scheduled work may never use anything that costs money
         try:
             result = HANDLERS[job.kind](JobContext(db, job)) or {}
             db.commit()
@@ -114,6 +118,7 @@ def execute(job_id: str) -> None:
             db.rollback()
             job = db.get(Job, job_id)
             job.status, job.message = "failed", f"Unexpected error: {redact(str(e))[:400]}"
+        AUTOMATIC.reset(token)
         job.finished_at = utcnow()
         job.log = [*job.log, {"at": utcnow().isoformat(), "msg": f"{job.status}: {job.message}"}]
         if job.status == "failed":

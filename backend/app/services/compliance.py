@@ -218,7 +218,7 @@ def media_rules(db: Session, p: Product) -> tuple[list[Finding], bool]:
     if p.business_model == "pod":
         if kinds and not kinds & {"supplier_mockup", "photo", "template_mockup"}:
             add("review", "illustrative_only",
-                "Only drawn illustrations are attached. Add a supplier mockup or a photo of the real item.")
+                "No supplier mockup or photo of the real item is attached; drawn or AI-made pictures alone may not show exactly what arrives. Add one if you can.")
         if "photo" not in kinds:
             add("info", "real_photo", "Etsy lets print-on-demand sellers use authorised stock mockups for standard "
                                       "products. A photo of a sample is still the safer choice.")
@@ -248,6 +248,18 @@ class AiFindings(BaseModel):
 
 
 def review(db: Session, p: Product, li: Listing | None, *, use_ai: bool = False, confirmed: bool = False) -> ComplianceReport:
+    findings = collect(db, p, li, use_ai=use_ai, confirmed=confirmed)
+    sev = {x.severity for x in findings}
+    verdict = "fail" if "block" in sev else "review" if "review" in sev else "pass"
+    rep = ComplianceReport(product_id=p.id, listing_id=li.id if li else None, verdict=verdict,
+                           findings=[x.model_dump() for x in findings], content_hash=state_hash(db, p, li))
+    db.add(rep)
+    db.flush()
+    return rep
+
+
+def collect(db: Session, p: Product, li: Listing | None, *, use_ai: bool = False, confirmed: bool = False) -> list[Finding]:
+    """Every rule finding, most severe first. Writes nothing, so it can run after every change."""
     media, ai_used = media_rules(db, p)
     findings = list(media)
     texts = [p.name] + (listing_text(li) if li else [])
@@ -273,15 +285,8 @@ def review(db: Session, p: Product, li: Listing | None, *, use_ai: bool = False,
         # AI can raise concerns but never clear a rule finding, and its "block" only forces a human review.
         findings += [Finding(severity="review" if x.severity == "block" else x.severity, code="ai_review",
                              message=x.message, evidence=x.evidence, source="ai") for x in r.value.findings]
-    sev = {x.severity for x in findings}
-    verdict = "fail" if "block" in sev else "review" if "review" in sev else "pass"
     order = {"block": 0, "review": 1, "info": 2}
-    rep = ComplianceReport(product_id=p.id, listing_id=li.id if li else None, verdict=verdict,
-                           findings=[x.model_dump() for x in sorted(findings, key=lambda x: order[x.severity])],
-                           content_hash=state_hash(db, p, li))
-    db.add(rep)
-    db.flush()
-    return rep
+    return sorted(findings, key=lambda x: order[x.severity])
 
 
 def state_hash(db: Session, p: Product, li: Listing | None) -> str:

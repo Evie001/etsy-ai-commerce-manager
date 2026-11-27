@@ -19,14 +19,14 @@ import pytest  # noqa: E402
 from alembic.config import Config as AlembicConfig  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from PIL import Image  # noqa: E402
-from sqlalchemy import text  # noqa: E402
+from sqlalchemy import select, text  # noqa: E402
 
 from alembic import command  # noqa: E402
 from app.api import deps  # noqa: E402
 from app.core.config import BACKEND_DIR, get_config  # noqa: E402
 from app.core.db import SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
-from app.models import Base  # noqa: E402
+from app.models import Base, LedgerEntry, utcnow  # noqa: E402
 from app.services import finance, http, jobs, seed  # noqa: E402
 from app.services import settings as S  # noqa: E402
 
@@ -42,14 +42,29 @@ def schema():
 
 
 @pytest.fixture(autouse=True)
-def clean(schema, monkeypatch):
+def clean(schema, monkeypatch, request):
     monkeypatch.setattr(http, "sleep", lambda s: None)
     monkeypatch.setattr(deps, "limiter", deps.limiter)
     deps.limiter._hits.clear()
     with engine.begin() as c:
         c.execute(text("truncate " + ",".join(t.name for t in Base.metadata.sorted_tables) + " cascade"))
+    # Never reach a real local Ollama from tests; tests that need models install fakes.
+    from app.services.ai import local
+    monkeypatch.setattr(local, "installed", lambda force=False: [])
     with SessionLocal() as s:
         seed.seed(s)
+        # Most tests exercise the optional paid integrations, which only run with Free Mode off. test_free_mode.py switches it on.
+        S.save(s, S.FreeMode(enabled=False))
+        # ...and they need Commercial Mode, because Development Mode (the real default) blocks every live write and paid call.
+        # test_free_mode.py and test_v3.py switch back to Development Mode to test that lock.
+        S.save(s, S.Business(mode="commercial"))
+        # ...and, for the same reason, with a recorded test deposit and room in the software budget: paid AI and data are real
+        # money in every workspace and are checked against the real workspace's capital. The V2/V3 suites test that lock and
+        # start from the true defaults instead (planned capital only, nothing spendable in the real workspace).
+        if request.module.__name__.rsplit(".", 1)[-1] not in ("test_v2", "test_v3"):
+            S.save(s, S.Capital(starting_capital=Decimal(1000), software_budget=Decimal(100)))
+            s.commit()
+            seed_capital(s)
         s.commit()
     get_config().allow_live_actions = False
     yield
@@ -93,9 +108,18 @@ def simulated_ai(db):
     db.commit()
 
 
+def seed_capital(db, amount=1000):
+    """A recorded test deposit in the real workspace (test database only)."""
+    finance.post(db, environment="live", category="capital", amount=Decimal(amount), currency="USD", occurred_at=utcnow(),
+                 source="test", description="test deposit")
+    db.commit()
+
+
 def set_live(db, **automation):
     g, a = S.load(db, S.General), S.load(db, S.Automation)
-    g.workspace, g.working_capital = "live", Decimal(1000)
+    g.workspace = "live"
+    if not db.scalar(select(LedgerEntry.id).where(LedgerEntry.environment == "live", LedgerEntry.category == "capital").limit(1)):
+        seed_capital(db)  # only recorded deposits are spendable in the real workspace
     a.live_actions_enabled = True
     for k, v in automation.items():
         setattr(a, k, v)

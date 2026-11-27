@@ -245,7 +245,7 @@ INCOME = ("revenue", "shipping_revenue")
 FEES_CAT = ("fee_listing", "fee_transaction", "fee_processing", "fee_conversion", "fee_ads", "fee_other")
 VARIABLE = (*FEES_CAT, "production", "supplier_shipping", "advertising", "refund")
 FIXED = ("software", "ai", "tax", "other")
-NON_PNL = ("payout", "capital")
+NON_PNL = ("payout", "capital", "withdrawal")
 CATEGORIES = (*INCOME, *VARIABLE, *FIXED, *NON_PNL)
 FEE_TO_CATEGORY = {"listing": "fee_listing", "transaction": "fee_transaction", "payment_processing": "fee_processing",
                    "currency_conversion": "fee_conversion", "offsite_ads": "fee_ads"}
@@ -279,7 +279,8 @@ def rebase_ledger(db: Session, new_base: str) -> None:
 
 
 def _statement_windows(db: Session, env: str) -> list[tuple[datetime, datetime]]:
-    out = []
+    from .statements import windows
+    out = windows(db, env)  # imported statement CSVs
     for s in db.scalars(select(Shop).where(Shop.environment == env)):
         w = s.config.get("ledger_window")
         if w:
@@ -352,9 +353,9 @@ def daily_series(db: Session, env: str, start: datetime, end: datetime) -> list[
 
 # ---- working capital & cash flow -----------------------------------------------------------------
 def available_capital(db: Session, env: str) -> Decimal:
-    from .guard import open_exposure
-    g = S.load(db, S.General)
-    return g.working_capital - open_exposure(db, env)
+    """Available cash from the single capital authority (services/capital.py)."""
+    from .capital import position
+    return position(db, env)["available_cash"]
 
 
 def outstanding_payouts(db: Session, env: str) -> list[dict]:
@@ -401,7 +402,10 @@ def cash_flow(db: Session, env: str, days: int = 30) -> dict[str, Any]:
     daily_in = (past["revenue"] - past["fees"] - past["refunds"]) / 30
     daily_supplier = past["supplier_expenses"] / 30
     daily_fixed = (past["software"] + past["ai"] + past["advertising"]) / 30
-    series, bal, low, low_day = [], g.working_capital, g.working_capital, today
+    from .capital import position
+    pos = position(db, env)
+    opening = pos["available_cash"]  # pending payouts are added below on the day they arrive
+    series, bal, low, low_day = [], opening, opening, today
     for i in range(days + 1):
         d = today + timedelta(days=i)
         f = flows.get(d, {})
@@ -414,12 +418,12 @@ def cash_flow(db: Session, env: str, days: int = 30) -> dict[str, Any]:
                        "known_out": q(-f.get("supplier_pending", D0) - f.get("deposit_fee", D0)), "projected_in": q(proj_in),
                        "projected_out": q(proj_out)})
     return {
-        "currency": g.reporting_currency, "series": series, "opening_balance": q(g.working_capital),
+        "currency": g.reporting_currency, "series": series, "opening_balance": q(opening), "capital_status": pos["capital_status"],
         "lowest_balance": q(low), "lowest_on": low_day.isoformat(), "shortfall": low < 0,
-        "available_capital": q(available_capital(db, env)),
+        "available_capital": q(opening),
         "outstanding_payouts": q(sum((p["amount"] for p in outstanding_payouts(db, env)), D0)),
         "nature": "simulated" if env == "simulation" else "estimated",
         "assumptions": ["Open orders are paid for today; small deposits carry the recorded deposit fee",
                         f"Payouts arrive {g.payout_delay_days} days after the order",
                         "Daily projections repeat the last 30 days' average",
-                        "Opening balance is the working capital you entered in Settings"]}
+                        "Opening balance is today's available cash from your capital position" + (" (planned capital: no deposit recorded)" if pos["capital_status"] == "planned" else "")]}

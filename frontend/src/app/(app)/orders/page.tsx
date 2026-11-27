@@ -5,14 +5,59 @@ import { useSearchParams } from "next/navigation";
 import { FlaskConical, PackageCheck, RefreshCw, Truck } from "lucide-react";
 import { useAct } from "@/components/act";
 import { Tip } from "@/components/friendly";
-import { Async, DataTable, Empty, Field, Go, KV, Nature, Page, Panel, Pick, Status, useApi } from "@/components/kit";
+import { Async, DataTable, Empty, Field, Go, KV, Nature, Page, Panel, Pick, Status, Tag, type Tone, useApi } from "@/components/kit";
+import Link from "next/link";
+import { cn } from "@/lib/utils";
 import { useMe } from "@/components/me";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Any, human, money, when } from "@/lib/api";
 
+const SIMPLE_TONE: Record<string, Tone> = { New: "info", Processing: "info", "In production": "info", Shipped: "good", Completed: "good", "Action required": "warn" };
+
 export default function Orders() {
+  const me = useMe();
+  const full = useSearchParams().get("full") === "1";
+  return me.simple && !full ? <SimpleOrders /> : <FullOrders />;
+}
+
+/** Simple Mode: six plain statuses; preparation, tracking and finance updates run in the background. */
+function SimpleOrders() {
+  const me = useMe();
+  const { act } = useAct();
+  const sp = useSearchParams();
+  const [f, setF] = useState(""), [open, setOpen] = useState<string | null>(sp.get("open"));
+  const q = useApi("/simple/orders", 30000);
+  return (
+    <Page title="Orders" sub="Orders arrive from Etsy automatically. Sending to the supplier and tracking run on their own only where you allowed it in Automation & safety."
+      actions={<>{me.workspace === "simulation" ? <Go variant="outline" run={() => act("/orders/simulate", { body: { count: 10, days: 30 } }, { ok: "Practice orders added" })}><FlaskConical /> Add practice orders</Go> : <Go variant="outline" run={() => act("/orders/sync", { method: "POST" }, { ok: "Orders synchronised" })}><RefreshCw /> Check for new orders</Go>}
+        <Link href="/orders?full=1" className={buttonVariants({ variant: "ghost" })}>Full order tools</Link></>}>
+      <Async q={q}>{(d) => (
+        <>
+          <div role="tablist" aria-label="Filter by status" className="flex flex-wrap gap-1.5">
+            <button role="tab" aria-selected={!f} onClick={() => setF("")} className={cn("rounded-full border px-3 py-1 text-sm", !f ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted")}>All ({d.orders.length})</button>
+            {Object.entries(d.counts).map(([k, n]) => <button key={k} role="tab" aria-selected={f === k} onClick={() => setF(k)} className={cn("rounded-full border px-3 py-1 text-sm", f === k ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted", k === "Action required" && Number(n) > 0 && f !== k && "border-amber-600/50")}>{k} ({String(n)})</button>)}
+          </div>
+          {d.orders.length === 0 ? <Empty title="No orders yet">{d.environment === "simulation" ? "Add practice orders to see how it works." : d.shop ? "New Etsy orders appear here automatically." : "Connect your Etsy shop in Settings."}</Empty> : (
+            <ul className="space-y-2">{d.orders.filter((o: Any) => !f || o.status === f).map((o: Any) => (
+              <li key={o.id}><button onClick={() => setOpen(o.id)} className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border bg-card p-3 text-left hover:border-primary/40">
+                <span className="font-medium">#{o.external_id}</span>
+                <span className="min-w-0 flex-1 basis-48 truncate text-sm text-muted-foreground">{o.items.map((i: Any) => `${i.quantity}× ${i.title}`).join(", ")}</span>
+                <Tag tone={SIMPLE_TONE[o.status]}>{o.status}</Tag>
+                <span className="text-sm tabular-nums">{money(o.total, o.currency)}</span>
+                <span className="text-xs text-muted-foreground">{when(o.ordered_at)}{o.tracking ? ` · tracking ${o.tracking}` : ""}</span>
+                {o.status === "Action required" && o.issues?.length > 0 && <span className="w-full text-xs text-amber-700 dark:text-amber-300">{o.issues.map((i: Any) => i.message).join("; ")}</span>}
+              </button></li>))}</ul>
+          )}
+        </>
+      )}</Async>
+      {open && <Detail id={open} close={() => setOpen(null)} />}
+    </Page>
+  );
+}
+
+function FullOrders() {
   const me = useMe();
   const sp = useSearchParams();
   const [st, setSt] = useState(sp.get("status") ?? ""), [open, setOpen] = useState<string | null>(sp.get("open"));

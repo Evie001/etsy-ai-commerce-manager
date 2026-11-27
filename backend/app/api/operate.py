@@ -20,7 +20,6 @@ from ..models import (
     Fulfillment,
     FxRate,
     LedgerEntry,
-    Listing,
     ListingStat,
     Order,
     Product,
@@ -32,8 +31,8 @@ from ..models import (
 from ..services import analyst, engagement, finance, guard, jobs, opportunities, orders, studio
 from ..services import settings as S
 from ..services.etsy import client as etsy
-from ..services.listings import _csv_safe, full_description
-from ..services.platform import audit, read_asset
+from ..services.listings import _csv_safe
+from ..services.platform import audit
 from ..services.suppliers.adapters import REGISTRY, get_adapter
 from .deps import Db, Operator, Owner, Viewer, get_or_404, row
 
@@ -143,32 +142,8 @@ class SupplierProduct(BaseModel):
 @api.post("/products/{pid}/supplier-product")
 def supplier_product(pid: str, body: SupplierProduct, db: Db, user: Operator):
     """Creates an unpublished product at the supplier from the approved design."""
-    p = get_or_404(db, Product, pid)
-    item = get_or_404(db, SupplierItem, body.offer_id)
-    if item.environment != p.environment:
-        raise AppError("environment", "Offer and product belong to different workspaces")
-    v = studio.approved_version(db, p)
-    if v is None:
-        raise AppError("design_required", "Approve a design first")
-    if v.simulated and p.environment == "live":
-        raise Blocked("simulated", "Simulated designs cannot be sent to a supplier")
-    guard.authorize(db, "supplier.create_product", environment=p.environment, actor=user.email)
-    ad = get_adapter(db, item.provider, p.environment)
-    variants = body.variant_ids or [x["id"] for x in item.specs.get("variants", [])][:50] or [1]
-    li = db.scalar(select(Listing).where(Listing.product_id == p.id, Listing.status.in_(("approved", "etsy_draft", "published"))).limit(1))
-    req = {"external_id": item.external_id, "title": p.name, "description": full_description(li) if li else p.name,
-           "variant_ids": variants, "price_cents": int((p.price or Decimal(20)) * 100)}
-    art, iid = read_asset(v.asset), item.id
-    res = guard.once(db, f"supplier:product:{p.id}:{iid}:{v.id}", "supplier.create_product", lambda: ad.create_product(req, art))
-    p = db.get(Product, pid)
-    item = db.get(SupplierItem, iid)
-    p.supplier, p.supplier_ref = item.provider, {**p.supplier_ref, **res, "offer_id": item.id, "print_spec": item.specs.get("print_spec")}
-    if res.get("production_cost"):
-        p.production_cost, p.cost_nature, p.cost_source = Decimal(res["production_cost"]), "actual", f"{item.provider} API"
-    if item.shipping_cost is not None:
-        p.shipping_cost = finance.convert(db, item.shipping_cost, item.currency, p.currency)
-    audit(db, "supplier", "create_product", actor=user.email, entity=p, summary=f"{item.provider} {res.get('product_id')}")
-    db.commit()
+    from ..services.suppliers.products import create_supplier_product
+    p = create_supplier_product(db, get_or_404(db, Product, pid), get_or_404(db, SupplierItem, body.offer_id), body.variant_ids, user.email)
     return row(p)
 
 
@@ -252,6 +227,26 @@ def disconnect(sid: str, db: Db, user: Owner):
 def shop_listings(sid: str, db: Db, user: Viewer, state: str = Query("active", pattern="^(active|inactive|draft|expired|sold_out)$")):
     rows = etsy.EtsyClient(db, get_or_404(db, Shop, sid)).listings(state)
     return [{k: x.get(k) for k in ("listing_id", "title", "state", "quantity", "price", "url", "views", "num_favorers", "tags")} for x in rows]
+
+
+@api.post("/shops/{sid}/sync-listings")
+def sync_listings(sid: str, db: Db, user: Operator):
+    """Read-only: imports existing Etsy listings and records status, views and favourites. Nothing is written to Etsy."""
+    from ..services.etsy import sync
+    out = sync.sync_listings(db, get_or_404(db, Shop, sid))
+    audit(db, "etsy", "sync_listings", actor=user.email, summary=f"{out['imported']} imported, {out['updated']} updated")
+    db.commit()
+    return out
+
+
+@api.post("/shops/{sid}/select")
+def select_shop(sid: str, db: Db, user: Owner):
+    from ..services import integrations
+    s = get_or_404(db, Shop, sid)
+    integrations.select_shop(db, s)
+    audit(db, "etsy", "select_shop", actor=user.email, entity=s, summary=s.name)
+    db.commit()
+    return {"ok": True}
 
 
 # ---- orders --------------------------------------------------------------------------------------
@@ -720,6 +715,7 @@ class Stat(BaseModel):
     day: date
     visits: int = Field(ge=0)
     favorites: int = Field(0, ge=0)
+    impressions: int | None = Field(None, ge=0)
     ad_spend: Decimal = Field(Decimal(0), ge=0)
     source: str = Field("Etsy Shop Manager", max_length=60)
 
@@ -734,6 +730,7 @@ def put_stat(body: Stat, db: Db, user: Operator):
         s = ListingStat(environment=env, product_id=body.product_id, day=body.day)
         db.add(s)
     s.visits, s.favorites, s.ad_spend, s.source = body.visits, body.favorites, body.ad_spend, body.source
+    s.impressions = body.impressions
     s.nature = "actual" if env == "live" else "simulated"
     db.commit()
     return row(s)

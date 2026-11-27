@@ -120,11 +120,11 @@ def draft_reply(db: Session, c: CustomerCase, use_ai: bool = True, confirmed: bo
 
 
 # ---- marketing -----------------------------------------------------------------------------------
-CHANNELS = ("pinterest", "instagram", "facebook", "video_script", "ad_copy", "email")
+CHANNELS = ("pinterest", "instagram", "facebook", "tiktok", "video_script", "ad_copy", "email")
 
 
 class Content(BaseModel):
-    channel: Literal["pinterest", "instagram", "facebook", "video_script", "ad_copy", "email"]
+    channel: Literal["pinterest", "instagram", "facebook", "tiktok", "video_script", "ad_copy", "email"]
     title: str = Field(max_length=200)
     body: str = Field(min_length=10, max_length=3000)
     hashtags: list[str] = Field(max_length=15)

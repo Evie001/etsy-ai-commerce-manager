@@ -16,9 +16,11 @@ from sqlalchemy.orm import Session
 from ...core.errors import AppError, Blocked, ExternalError
 from ...core.logging import redact
 from ...models import AiCache, AiCall, AiModel, utcnow
+from .. import costs
 from .. import settings as S
 from ..guard import day_start
 from ..platform import get_credential
+from . import local
 from .prompts import SAFETY, get_prompt
 from .providers import PROVIDERS, ImageResult, TextResult, extract_json
 
@@ -56,6 +58,30 @@ def available_providers(db: Session) -> set[str]:
 
 
 def chain(db: Session, agent: str, tier: str) -> list[AiModel]:
+    out = _configured_chain(db, agent, tier)
+    if not costs.free_mode(db):
+        return out
+    # Free Mode: installed local models first; a paid provider only if the owner made a standing exception, never for
+    # scheduled work. There is no silent fallback to anything that costs money.
+    if tier == "image":
+        return [m for m in out if costs.allowed(db, "ai.image")[0]]
+    paid = [m for m in out if m.provider != "ollama" and costs.allowed(db, costs.AI_OPS.get(m.provider, "unknown"))[0]]
+    return [*local.models_for(tier), *paid]
+
+
+def usable(db: Session, tier: str = "standard") -> bool:
+    """Is any model this request may use available right now (without spending)?"""
+    return bool(chain(db, "", tier)) or _simulation_allowed(db)
+
+
+def ai_on(db: Session) -> bool:
+    """Should AI be tried at all? Free Mode: a local model (or practice AI) is available. Otherwise: a cloud key exists."""
+    if costs.free_mode(db):
+        return usable(db)
+    return any(get_credential(db, p) for p in ("anthropic", "openai", "gemini"))
+
+
+def _configured_chain(db: Session, agent: str, tier: str) -> list[AiModel]:
     r = S.load(db, S.AiRouting)
     names = ([r.agents[agent]] if r.agents.get(agent) and tier != "image" else []) + r.tiers.get(tier, [])
     have = available_providers(db)
@@ -91,7 +117,19 @@ def budget_status(db: Session) -> dict[str, Any]:
 
 def _reserve(db: Session, est: Decimal, **call: Any) -> AiCall:
     """Reserve the estimate before spending. The lock makes concurrent reservations add up correctly."""
+    if est == 0:  # free local model: nothing to reserve, and a zero budget must not stop it
+        row = AiCall(status="reserved", cost_usd=est, cost_nature="estimated", **call)
+        db.add(row)
+        db.commit()
+        return row
     db.execute(text("select pg_advisory_xact_lock(hashtext('ai-budget'))"))
+    # Paid AI is real money in every workspace: it must also fit the capital authority's software budget and reserve.
+    from .. import capital, finance
+    amount = finance.convert(db, est, "USD", S.load(db, S.General).reporting_currency)
+    if why := capital.check_spend(db, "live", "software", amount):
+        db.rollback()
+        raise Blocked("capital_policy", "Paid AI is blocked by your capital policy: " + "; ".join(why)
+                      + ". The free local model and the built-in rules still work.", {"reasons": why})
     b = budget_status(db)
     if b["today"] + est > b["daily_limit"]:
         db.rollback()
@@ -116,7 +154,10 @@ def _simulation_allowed(db: Session) -> bool:
     return S.load(db, S.AiRouting).allow_simulated and S.workspace(db) == "simulation"
 
 
-def no_provider() -> AppError:
+def no_provider(db: Session | None = None) -> AppError:
+    if db is not None and costs.free_mode(db):
+        return AppError("ai_not_configured", "No local AI model is available. Start Ollama and install a model (Costs & Free Mode shows which one suits "
+                        "this computer). Free Mode never switches to a paid AI; the app uses its built-in rules meanwhile.", status=409)
     return AppError("ai_not_configured", "No AI provider is available for this task. Add an API key or start Ollama in "
                     "Settings > AI providers. ChatGPT Plus and Claude subscriptions do not include API access.",
                     status=409)
@@ -146,7 +187,7 @@ def run[T: BaseModel](db: Session, *, agent: str, task: str, tier: str, prompt: 
     if _simulation_allowed(db) and simulate and not [m for m in models if m.provider != "ollama"]:
         return Result(value=simulate(), provider="simulated", model="simulated", cost_usd=D0, simulated=True)
     if not models:
-        raise no_provider()
+        raise no_provider(db)
 
     est = cost_of(models[0], estimate_tokens(system + user), EXPECTED_OUTPUT[tier])
     _confirm_or_block(db, est, confirmed, task.capitalize())
@@ -195,6 +236,7 @@ def _call[T: BaseModel](db: Session, m: AiModel, base: dict, system: str, user: 
                         tier: str) -> tuple[T, Decimal]:
     total = D0
     attempt_user = user
+    costs.check(db, costs.AI_OPS.get(m.provider, "unknown"))  # second line of defence behind chain()
     cred = get_credential(db, m.provider) or {}
     provider = PROVIDERS[m.provider](cred.get("api_key", ""))
     for attempt in (1, 2):
@@ -246,11 +288,14 @@ def generate_image(db: Session, *, prompt: str, size: str, transparent: bool, qu
     if not models:
         if simulate and _simulation_allowed(db):
             return ImageResult(simulate(), "image/png"), "simulated", True
-        raise no_provider()
+        if costs.free_mode(db):
+            raise Blocked("free_mode", "Image generation APIs cost money, so Free Mode does not use them. Copy the prepared prompts into ChatGPT instead.")
+        raise no_provider(db)
     _confirm_or_block(db, models[0].per_image or D0, confirmed, "Image generation")
     db.commit()
     errors = []
     for m in models:
+        costs.check(db, "ai.image")
         row = _reserve(db, m.per_image or D0, agent="design_generation", task="image", provider=m.provider,
                        model=m.model, images=1)
         t0 = time.monotonic()

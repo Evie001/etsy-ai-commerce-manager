@@ -11,11 +11,13 @@ from sqlalchemy.orm import Session
 
 from ..core.errors import AppError
 from ..models import (
+    CollectionRun,
     ContentItem,
     CustomerCase,
     Design,
     IdempotencyKey,
     Job,
+    KeywordCandidate,
     Listing,
     Observation,
     Opportunity,
@@ -112,8 +114,8 @@ def next_steps(db: Session) -> list[dict[str, Any]]:
         if has_data:
             add("ideas", "Find product ideas", "You have market data. Let the app turn it into ideas.", "Find ideas", "/opportunities")
         else:
-            add("research", "Find out what buyers search for", "Import a keyword file, or load sample data to practise.", "Add market data",
-                "/research?tab=import")
+            add("research", "Let the app research the market", "One click collects data, checks it and suggests products. Nothing to look up yourself.",
+                "Fetch market data", "/research")
         add("product", "Create your first product", "Follow five short steps. Nothing is published until you say so.", "Start", "/create")
     if env == "live" and not db.scalar(select(Shop.id).where(Shop.environment == "live").limit(1)):
         add("setup", "Connect your Etsy shop", "Needed to create drafts and receive orders.", "Connect", "/settings?tab=etsy")
@@ -140,7 +142,7 @@ def journey(db: Session) -> list[dict[str, Any]]:
 def overview(db: Session) -> dict[str, Any]:
     return {"steps": next_steps(db), "journey": journey(db), "fx_ready": fx_ready(db),
             "has_sample": db.scalar(select(ResearchImport.id).where(ResearchImport.source == "sample").limit(1)) is not None,
-            "ai_ready": any(get_credential(db, p) for p in ("anthropic", "openai", "gemini"))}
+            "ai_ready": router.ai_on(db)}
 
 
 # ---- search --------------------------------------------------------------------------------------
@@ -208,7 +210,7 @@ def clear_practice(db: Session) -> dict[str, int]:
     prods = select(Product.id).where(Product.environment == "simulation")
     db.execute(ContentItem.__table__.delete().where(ContentItem.product_id.in_(prods)))
     db.execute(CustomerCase.__table__.delete().where(CustomerCase.order_id.in_(select(Order.id).where(Order.environment == "simulation"))))
-    for m in (LedgerEntry, Order, Product, Opportunity, SupplierItem, Observation, Recommendation):
+    for m in (LedgerEntry, Order, Product, Opportunity, SupplierItem, Observation, Recommendation, KeywordCandidate, CollectionRun):
         n[m.__tablename__] = db.execute(m.__table__.delete().where(m.environment == "simulation")).rowcount
     db.execute(ResearchImport.__table__.delete().where(ResearchImport.source == "sample"))
     audit(db, "guide", "clear_practice", summary="Practice workspace emptied", details=n)
@@ -282,7 +284,7 @@ def prepare(db: Session, p: Product, step=lambda pct, msg: None, confirmed: bool
     step(50, "Writing the listing")
     if not db.scalar(select(Listing.id).where(Listing.product_id == p.id, Listing.status.in_(("draft", "approved", "etsy_draft", "published")))
                      .limit(1)):
-        cloud = any(get_credential(db, x) for x in ("anthropic", "openai", "gemini"))
+        cloud = router.ai_on(db)
         try:
             made["listings"] = len(listings.generate(db, p, 2, use_ai=cloud, confirmed=confirmed))
         except AppError as e:

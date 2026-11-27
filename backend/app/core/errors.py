@@ -25,8 +25,8 @@ class Blocked(AppError):
 
 class ExternalError(AppError):
     def __init__(self, provider: str, message: str, details: Any = None, retryable: bool = False,
-                 ambiguous: bool = False):
+                 ambiguous: bool = False, http_status: int = 0):
         super().__init__("external_error", f"{provider}: {message}", details, status=502)
-        self.provider, self.retryable = provider, retryable
+        self.provider, self.retryable, self.http_status = provider, retryable, http_status
         # The request may have been executed remotely (timeout after send). Never blindly retry these.
         self.ambiguous = ambiguous

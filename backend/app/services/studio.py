@@ -255,7 +255,7 @@ def reorder_images(db: Session, p: Product, ids: list[str]) -> None:
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
-def generate_file(db: Session, p: Product, kind: str, params: dict[str, Any]) -> list[DigitalFile]:
+def generate_file(db: Session, p: Product, kind: str, params: dict[str, Any], version: DesignVersion | None = None) -> list[DigitalFile]:
     if p.business_model != "digital":
         raise AppError("not_digital", "Only digital products have deliverable files")
     made: list[tuple[str, bytes, str, str, dict]] = []
@@ -265,10 +265,11 @@ def generate_file(db: Session, p: Product, kind: str, params: dict[str, Any]) ->
     elif kind == "budget":
         made.append((f"{stem}-budget.xlsx", digital.budget_xlsx(params), XLSX, "Budget workbook", params))
     elif kind in ("wall_art", "design_pdf", "design_png", "svg"):
-        v = approved_version(db, p)
+        v = version or approved_version(db, p)
         if v is None:
             raise AppError("design_required", "Approve a design first")
         art = read_asset(v.asset)
+        params = {**params, "from_version": v.id}
         bg = str(params.get("background", "#ffffff"))
         if kind == "wall_art":
             parts = digital.wall_art_set(art, bg)

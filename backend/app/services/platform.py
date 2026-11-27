@@ -41,8 +41,10 @@ CREDENTIAL_FIELDS: dict[str, list[str]] = {
     "openai": ["api_key"], "anthropic": ["api_key"], "gemini": ["api_key"],
     "etsy": ["keystring", "shared_secret", "redirect_uri"],
     "printify": ["api_token", "shop_id"], "printful": ["api_token", "store_id"], "gelato": ["api_key"],
+    "alura": ["api_key"], "dataforseo": ["login", "password"],
+    "pinterest": ["access_token", "refresh_token", "app_id", "app_secret"],
 }
-OPTIONAL_FIELDS = {"store_id"}
+OPTIONAL_FIELDS = {"store_id", "refresh_token", "app_id", "app_secret"}
 
 
 def set_credential(db: Session, provider: str, values: dict[str, str]) -> Credential:

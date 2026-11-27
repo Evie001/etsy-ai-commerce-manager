@@ -11,8 +11,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Any, api, asset, human } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
-export function useApi<T = Any>(path: string | null, refetch?: number) {
-  return useQuery<T, Error>({ queryKey: [path], queryFn: () => api<T>(path!), enabled: !!path, refetchInterval: refetch });
+export function useApi<T = Any>(path: string | null, refetch?: number | ((data: T | undefined) => number)) {
+  return useQuery<T, Error>({ queryKey: [path], queryFn: () => api<T>(path!), enabled: !!path, refetchInterval: typeof refetch === "function" ? (q) => refetch(q.state.data) : refetch });
 }
 
 /** Keeps the active tab in the URL so it survives reloads and can be linked to. */
@@ -23,11 +23,11 @@ export function useTab(fallback: string): [string, (v: string) => void] {
 
 export function Page({ title, sub, actions, children }: { title: React.ReactNode; sub?: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div className="mx-auto w-full max-w-7xl space-y-5 p-4 md:p-6">
-      <header className="flex flex-wrap items-start justify-between gap-3">
+    <div className="mx-auto w-full max-w-7xl space-y-6 px-4 pt-3 pb-8 md:px-8 md:pt-4">
+      <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-xl font-semibold tracking-tight text-balance">{title}</h1>
-          {sub && <p className="mt-1 max-w-3xl text-sm text-muted-foreground">{sub}</p>}
+          <h1 className="text-[1.75rem] leading-tight font-semibold text-balance md:text-[2.15rem]">{title}</h1>
+          {sub && <p className="mt-1.5 max-w-2xl text-[15px] text-muted-foreground">{sub}</p>}
         </div>
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
       </header>
@@ -38,9 +38,9 @@ export function Page({ title, sub, actions, children }: { title: React.ReactNode
 
 export function Panel({ title, sub, actions, children, className, flush }: { title?: React.ReactNode; sub?: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode; className?: string; flush?: boolean }) {
   return (
-    <section className={cn("min-w-0 rounded-xl border bg-card", className)}>
+    <section className={cn("min-w-0 rounded-2xl bg-card ring-1 ring-border/70", className)}>
       {(title || actions) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-5 py-3.5">
           <div className="min-w-0">
             {title && <h2 className="text-sm font-semibold">{title}</h2>}
             {sub && <p className="mt-0.5 text-xs text-muted-foreground">{sub}</p>}
@@ -48,7 +48,7 @@ export function Panel({ title, sub, actions, children, className, flush }: { tit
           {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
         </div>
       )}
-      <div className={flush ? "" : "p-4"}>{children}</div>
+      <div className={flush ? "" : "p-5"}>{children}</div>
     </section>
   );
 }

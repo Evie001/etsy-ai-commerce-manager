@@ -19,7 +19,16 @@ PROMPTS: dict[str, str] = {
         "Rules: cite evidence_ids only from the evidence list; do not state any number that is not in the evidence. "
         "AI-generated craft patterns, recipes, tutorials, instruction guides and prompt bundles are prohibited. "
         "Give a concrete angle that competitors in this evidence do not obviously offer, with realistic risks. "
+        "problem: the concrete customer problem the product solves, in one sentence. "
         "differentiation_rating is your own 0-100 estimate of how distinct the concept is."),
+    "keyword_candidates": (
+        "Suggest {count} Etsy search phrases worth checking for a seller of {models} products ({types}). Today is {today}. "
+        "Target countries: {countries}. Preferred niches: {niches}. Cover different themes: trends, emerging niches, seasonal "
+        "products, underserved audiences, popular design styles, personalized gifts, digital products and print on demand.\n"
+        "Use the signals only as inspiration: skip news, politics, sport teams, celebrities, brands, films, songs and anything "
+        "tragic. Each phrase: 2-5 words a shopper would type, lower case, no brands or names. topic: the plain subject in 1-3 "
+        "words, such as houseplant or teacher, never the product itself. Skip occasions less than four weeks away."
+        " These are guesses to be verified, so never state numbers."),
     "review_insights": (
         "Analyse the supplied customer reviews about '{topic}'. Report only what the text supports. For each insight "
         "quote a short supporting excerpt. Identify unmet needs, complaints, personalization requests and underserved "
@@ -29,6 +38,11 @@ PROMPTS: dict[str, str] = {
         "Audience: {audience}. Owner's creative direction: {direction}. Palette: {palette}. "
         "Each prompt must describe composition, style, colours and {background}. Avoid text inside the image unless the "
         "direction asks for it. Do not reference living artists, brands or existing works."),
+    "creative_brief": (
+        "Write the creative part of a design brief for an original Etsy product: {product}. Owner's direction: {direction}. "
+        "Describe a specific visual concept, art direction, composition, typography, mood and positioning that suit the "
+        "audience in the product facts. Keep it original: no brands, characters, living artists or existing works. Do not "
+        "state sizes, materials or any fact about the physical product; the application adds those."),
     "listing": (
         "Write {count} clearly different Etsy listing variants for the product described below. Brand voice: {voice}.\n"
         "Title: at most 140 characters, readable, most specific phrase first, no keyword stuffing, no repeated words "

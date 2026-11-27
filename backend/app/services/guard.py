@@ -1,7 +1,7 @@
 """The single choke point for side effects outside this process.
 
 Every external write calls `authorize()` and then runs inside `once()`. Order of checks is deliberate: the emergency
-stop wins over everything, then the two-key live latch, then the operating mode, then money.
+stop wins over everything, then Development Mode, then the two-key live latch, then the operating mode, then money.
 """
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -24,6 +24,11 @@ ALWAYS_HUMAN = {"etsy.publish", "etsy.create_draft", "etsy.update_listing", "ets
                 "supplier.create_product"}
 
 
+COST_OP = {"etsy.create_draft": "etsy.create_draft", "etsy.publish": "etsy.publish", "etsy.update_price": "etsy.update_listing",
+           "etsy.update_listing": "etsy.update_listing", "etsy.sync_tracking": "etsy.sync_tracking", "etsy.renew": "etsy.renew",
+           "supplier.create_product": "supplier.create_product", "supplier.submit_order": "supplier.submit_order", "order.refund": "unknown"}
+
+
 def check_not_stopped(db: Session) -> None:
     if S.load(db, S.Automation).emergency_stop:
         raise Blocked("emergency_stop", "Emergency stop is active. No external actions or scheduled jobs can run.")
@@ -39,6 +44,8 @@ def authorize(db: Session, action: str, *, environment: str, actor: str, automat
     if auto.emergency_stop:
         deny("emergency_stop", "Emergency stop is active. No external actions can run.")
     if environment == "live":
+        from . import business
+        business.deny_live(db, action, actor)  # Development Mode outranks every switch below
         if not get_config().allow_live_actions:
             deny("live_locked", "Live actions are locked by the server (ACM_ALLOW_LIVE_ACTIONS=false).")
         if not auto.live_actions_enabled:
@@ -49,6 +56,9 @@ def authorize(db: Session, action: str, *, environment: str, actor: str, automat
         perm = AUTO_PERMISSION.get(action)
         if auto.mode != "autonomous" or not perm or not getattr(auto, perm):
             deny("not_permitted", f"Automation is not authorised to perform '{action}' in {auto.mode} mode.")
+    # Free Mode: a paid action runs only when a person confirmed this very action (the callers ask for that confirmation).
+    from . import costs
+    costs.check(db, COST_OP.get(action, "unknown"), authorized=not automatic, automatic=automatic, actor=actor, environment=environment)
 
 
 # ---- supplier spend ------------------------------------------------------------------------------
@@ -70,10 +80,12 @@ def open_exposure(db: Session, environment: str) -> Decimal:
     return supplier_spend(db, environment, utcnow() - timedelta(days=max(days, 1)))
 
 
-def check_supplier_budget(db: Session, environment: str, cost: Decimal, available_capital: Decimal) -> None:
+def check_supplier_budget(db: Session, environment: str, cost: Decimal) -> None:
+    """Supplier limits plus the capital authority: an order may not take available cash below the protected reserve."""
+    from . import capital
     a = S.load(db, S.Automation)
-    # Serialises concurrent submissions so two orders cannot both pass the same remaining budget.
-    db.execute(text("select pg_advisory_xact_lock(hashtext('supplier-budget'))"))
+    # Serialises every spending decision in this workspace (publishing, experiments, supplier orders).
+    db.execute(text("select pg_advisory_xact_lock(hashtext(:k))"), {"k": f"capital:{environment}"})
     today = utcnow().astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     spent = supplier_spend(db, environment, today)
     if cost > a.max_order_cost:
@@ -85,9 +97,11 @@ def check_supplier_budget(db: Session, environment: str, cost: Decimal, availabl
     if exposure + cost > a.max_financial_exposure:
         raise Blocked("max_exposure",
                       f"Open exposure would reach {exposure + cost:.2f}, above {a.max_financial_exposure:.2f}.")
-    if cost > available_capital:
+    pos = capital.position(db, environment)
+    if cost > pos["spendable"]:
         raise Blocked("insufficient_capital",
-                      f"Available working capital is {available_capital:.2f}; this order costs {cost:.2f}.")
+                      f"This order costs {cost:.2f} but only {pos['spendable']:.2f} {pos['currency']} is available above your protected "
+                      f"reserve of {pos['reserve_minimum']:.2f} (available cash {pos['available_cash']:.2f}).")
 
 
 # ---- idempotency ---------------------------------------------------------------------------------

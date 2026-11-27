@@ -3,6 +3,9 @@
 import { use, useState } from "react";
 import { ArrowRight, CheckCircle2, Circle, PartyPopper, Wand2 } from "lucide-react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { useMe } from "@/components/me";
+import { SimpleWorkspace } from "@/components/workspace";
 import { useAct } from "@/components/act";
 import { Help } from "@/components/friendly";
 import { Async, Go, Page, Tag, useApi, useTab } from "@/components/kit";
@@ -22,6 +25,12 @@ const FIX_TAB: Record<string, string> = { design_missing: "design", human_contri
 
 export default function ProductPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
+  const me = useMe();
+  const advanced = useSearchParams().get("view") === "advanced";
+  return me.simple && !advanced ? <SimpleWorkspace id={id} /> : <AdvancedProduct id={id} />;
+}
+
+function AdvancedProduct({ id }: { id: string }) {
   const q = useApi(`/products/${id}`);
   return <Async q={q}>{(p: Any) => <Product p={p} />}</Async>;
 }

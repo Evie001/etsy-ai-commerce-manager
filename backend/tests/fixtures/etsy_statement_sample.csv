@@ -1,0 +1,13 @@
+Date,Type,Title,Info,Currency,Amount,"Fees & Taxes",Net,"Tax Details"
+"October 31, 2026",Deposit,"USD 21.03 sent to your bank account",,USD,--,--,--,--
+"October 28, 2026",Fee,"Listing fee",Listing #1501234567,USD,--,-$0.20,-$0.20,--
+"October 27, 2026",Marketing,"Offsite Ads fee",Order #3412345679,USD,--,-$2.25,-$2.25,--
+"October 27, 2026",Fee,"Transaction fee: Calm daily planner",Listing #1501234567,USD,--,-$0.98,-$0.98,--
+"October 27, 2026",Fee,"Processing fee",Order #3412345679,USD,--,-$0.80,-$0.80,--
+"October 27, 2026",Sale,"Payment for Order #3412345679",Order #3412345679,USD,$15.00,--,$15.00,--
+"October 20, 2026",Fee,"Transaction fee: Calm daily planner",Listing #1501234567,USD,--,-$0.78,-$0.78,--
+"October 20, 2026",Fee,"Processing fee",Order #3412345601,USD,--,-$0.65,-$0.65,--
+"October 20, 2026",Sale,"Payment for Order #3412345601",Order #3412345601,USD,$12.00,--,$12.00,--
+"October 15, 2026",Fee,"Currency conversion fee",Order #3412345601,USD,--,-$0.31,-$0.31,--
+"October 03, 2026",Fee,"Listing fee",Listing #1501234567,USD,--,-$0.20,-$0.20,--
+"October 02, 2026",Adjustment,"Account credit",,USD,$1.00,--,$1.00,--

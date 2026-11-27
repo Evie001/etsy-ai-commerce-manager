@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from ..core.errors import AppError
@@ -24,7 +24,13 @@ METRICS: dict[str, tuple[set[str], str]] = {
     "competition_listings": ({"etsy competition", "competition", "competing listings", "results", "listings",
                               "competition (listings)"}, "listings"),
     "google_searches": ({"google searches", "google search volume"}, "per month"),
-    "price_median": ({"median price", "price median", "average price", "avg price", "price"}, "USD"),
+    "price_median": ({"median price", "price median", "price"}, "USD"),
+    "price_average": ({"average price", "avg price"}, "USD"),
+    "etsy_change_3m": (set(), "percent"),
+    "wikipedia_views": (set(), "views per day"),
+    "wikipedia_share_monthly": (set(), "per million views"),
+    "google_searches_monthly": (set(), "per month"),
+    "google_trending_min": (set(), "searches, at least"),
     "trend_index": ({"trend index", "interest", "trend", "index"}, "index 0-100"),
     "pinterest_growth": ({"growth mom", "monthly change", "pct growth mom", "growth yoy", "yearly change"}, "percent"),
 }
@@ -153,9 +159,14 @@ def add_manual(db: Session, keyword: str, metric: str, value: Decimal, *, source
     return o
 
 
+def alive():
+    """Figures whose licence no longer lets us keep them are invisible even before the purge removes them."""
+    return or_(Observation.expires_at.is_(None), Observation.expires_at > utcnow())
+
+
 def etsy_snapshot(db: Session, keyword: str, total: int, prices: list[Decimal], currency: str) -> list[Observation]:
     """Aggregate facts from the public Etsy search endpoint. Competitor listings themselves are never stored."""
-    base = dict(environment="live", keyword=norm_kw(keyword), source="etsy_api", nature="observed", confidence="high",
+    base = dict(environment=S.workspace(db), keyword=norm_kw(keyword), source="etsy_api", scope="etsy", observed_on=utcnow().date(), nature="observed", confidence="high",
                 source_detail=f"Etsy Open API v3 findAllListingsActive, sample of {len(prices)} listings",
                 retrieved_at=datetime.now(UTC))
     out = [Observation(metric="competition_listings", value=Decimal(total), unit="listings", **base)]
@@ -170,15 +181,54 @@ def etsy_snapshot(db: Session, keyword: str, total: int, prices: list[Decimal], 
 def latest(db: Session, env: str, keyword: str, metric: str) -> Observation | None:
     return db.scalar(select(Observation).where(
         Observation.environment == env, Observation.keyword == norm_kw(keyword), Observation.metric == metric,
-        Observation.period == "").order_by(Observation.retrieved_at.desc()).limit(1))
+        Observation.period == "", alive()).order_by(Observation.retrieved_at.desc()).limit(1))
 
 
-def trend_series(db: Session, env: str, keyword: str) -> list[tuple[str, float]]:
+def trend_series(db: Session, env: str, keyword: str, metric: str = "trend_index") -> list[tuple[str, float]]:
     """Most recent value per period, so a re-import refreshes rather than doubles the series."""
     rows = db.execute(select(Observation.period, Observation.value).where(
-        Observation.environment == env, Observation.keyword == norm_kw(keyword), Observation.metric == "trend_index",
-        Observation.period != "").order_by(Observation.period, Observation.retrieved_at)).all()
+        Observation.environment == env, Observation.keyword == norm_kw(keyword), Observation.metric == metric,
+        Observation.period != "", alive()).order_by(Observation.period, Observation.retrieved_at)).all()
     return sorted({p: float(v) for p, v in rows}.items())
+
+
+# Best first. The label travels with every conclusion, so general interest is never presented as Etsy demand.
+SERIES = [("trend_index", "Google Trends interest"), ("google_searches_monthly", "Google searches (not Etsy)"),
+          ("wikipedia_share_monthly", "Wikipedia interest (not searches)")]
+
+
+def best_series(db: Session, env: str, keywords: list[str]) -> tuple[str, str, list[tuple[str, float]]] | None:
+    """-> (keyword, what it measures, series)"""
+    for metric, label in SERIES:
+        for k in keywords:
+            if s := trend_series(db, env, k, metric):
+                return k, label, s
+    return None
+
+
+def year_change(series: list[tuple[str, float]]) -> float | None:
+    """Last three months against the same three a year earlier, so a season is not mistaken for a trend."""
+    by = dict(series)
+    last = [p for p, _ in series[-3:]]
+    prev = [f"{int(p[:4]) - 1}{p[4:]}" for p in last]
+    if len(last) < 3 or any(len(p) != 7 or p not in by for p in prev):
+        return None
+    base = sum(by[p] for p in prev)
+    return round((sum(by[p] for p in last) - base) / base * 100, 1) if base else None
+
+
+def wiki_change(series: list[tuple[str, float]]) -> float | None:
+    """As year_change, but draws no conclusion from jumps that look like automated traffic or a news event."""
+    by = dict(series)
+    for p, v in series[-3:]:
+        old = by.get(f"{int(p[:4]) - 1}{p[4:]}")
+        if old and not 1 / 2.5 <= v / old <= 2.5:
+            return None
+    return year_change(series)
+
+
+def change_of(measures: str, series: list[tuple[str, float]]) -> float | None:
+    return wiki_change(series) if measures.startswith("Wikipedia") else year_change(series)
 
 
 def seasonality(series: list[tuple[str, float]]) -> dict[str, Any] | None:
@@ -207,21 +257,26 @@ def momentum(series: list[tuple[str, float]]) -> float | None:
 
 
 def keyword_table(db: Session, env: str, search: str = "", limit: int = 200) -> list[dict]:
-    stmt = select(Observation).where(Observation.environment == env, Observation.period == "")
+    stmt = select(Observation).where(Observation.environment == env, Observation.period == "", Observation.metric != "google_trending_min", alive())
     if search:
         stmt = stmt.where(Observation.keyword.contains(norm_kw(search), autoescape=True))
     rows: dict[str, dict] = {}
     for o in db.scalars(stmt.order_by(Observation.retrieved_at)):
         rows.setdefault(o.keyword, {"keyword": o.keyword, "metrics": {}})["metrics"][o.metric] = {
             "id": o.id, "value": o.value, "unit": o.unit, "source": o.source, "source_detail": o.source_detail,
-            "retrieved_at": o.retrieved_at, "confidence": o.confidence, "nature": o.nature}
-    tq = select(Observation.keyword).where(Observation.environment == env, Observation.period != "")
+            "retrieved_at": o.retrieved_at, "confidence": o.confidence, "nature": o.nature, "scope": o.scope,
+            "observed_on": o.observed_on, "country": o.country, "expires_at": o.expires_at}
+    tq = select(Observation.keyword).where(Observation.environment == env, Observation.period != "", alive())
     if search:
         tq = tq.where(Observation.keyword.contains(norm_kw(search), autoescape=True))
     for (k,) in db.execute(tq.distinct()):
-        s = trend_series(db, env, k)
+        found = best_series(db, env, [k])
+        if not found:
+            continue
+        _, label, s = found
         r = rows.setdefault(k, {"keyword": k, "metrics": {}})
-        r["trend"] = {"points": len(s), "momentum_percent": momentum(s), "seasonality": seasonality(s)}
+        r["trend"] = {"points": len(s), "momentum_percent": momentum(s), "year_percent": change_of(label, s), "seasonality": seasonality(s), "measures": label,
+                      "through": s[-1][0]}
     out = []
     for r in rows.values():
         m = r["metrics"]
@@ -238,7 +293,7 @@ def keyword_table(db: Session, env: str, search: str = "", limit: int = 200) -> 
 
 def summary(db: Session, env: str) -> dict:
     by = db.execute(select(Observation.source, Observation.nature, func.count(), func.max(Observation.retrieved_at))
-                    .where(Observation.environment == env).group_by(Observation.source, Observation.nature)).all()
+                    .where(Observation.environment == env, alive()).group_by(Observation.source, Observation.nature)).all()
     return {"keywords": db.scalar(select(func.count(func.distinct(Observation.keyword)))
-                                  .where(Observation.environment == env)),
+                                  .where(Observation.environment == env, alive())),
             "sources": [{"source": a, "nature": b, "observations": c, "latest": d} for a, b, c, d in by]}

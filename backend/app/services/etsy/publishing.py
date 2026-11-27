@@ -16,7 +16,12 @@ from .client import EtsyClient
 
 def pick_shop(db: Session, env: str, shop_id: str | None = None) -> Shop | None:
     stmt = select(Shop).where(Shop.environment == env)
-    return db.get(Shop, shop_id) if shop_id else db.scalar(stmt.order_by(Shop.created_at).limit(1))
+    if shop_id:
+        return db.get(Shop, shop_id)
+    from ..integrations import active_shop_id
+    if (sel := active_shop_id(db, env)) and (s := db.get(Shop, sel)):  # the owner's chosen shop
+        return s
+    return db.scalar(stmt.order_by(Shop.created_at).limit(1))
 
 
 def draft_fields(li: Listing, shop: Shop) -> dict[str, Any]:

@@ -140,6 +140,10 @@ class EtsyClient:
                 return out
         raise ExternalError("Etsy", f"More than {cap} records; narrow the date range")
 
+    def get_listing(self, listing_id: str) -> dict:
+        """getListing: used to verify a draft or a publication instead of assuming it worked."""
+        return self.call("GET", f"/listings/{listing_id}")
+
     def setup_options(self) -> dict[str, Any]:
         s = f"/shops/{self.shop.etsy_shop_id}"
         return {"shipping_profiles": self.call("GET", f"{s}/shipping-profiles").get("results", []),
@@ -152,6 +156,10 @@ class EtsyClient:
         return self.call("POST", f"/shops/{self.shop.etsy_shop_id}/listings", data=fields, retries=2)
 
     def update_listing(self, listing_id: str, fields: dict[str, Any]) -> dict:
+        if str(fields.get("should_auto_renew", "")).lower() == "true" or fields.get("renew"):
+            from ..costs import check
+            check(self.db, "etsy.renew")  # every renewal charges the listing fee: never switched on silently
+
         return self.call("PATCH", f"/shops/{self.shop.etsy_shop_id}/listings/{listing_id}", data=fields, retries=2)
 
     def upload_image(self, listing_id: str, data: bytes, name: str, mime: str, rank: int, alt: str) -> dict:

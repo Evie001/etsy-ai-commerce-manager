@@ -74,7 +74,7 @@ export const num = (v: Any, d = 0) =>
   v === null || v === undefined ? "—" : Number(v).toLocaleString("en-US", { maximumFractionDigits: d });
 export const pct = (v: Any, d = 1) => (v === null || v === undefined ? "—" : `${Number(v).toFixed(d)}%`);
 export const day = (v: Any) =>
-  v ? new Date(v).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "—";
+  v ? new Date(/^\d{4}-\d\d-\d\d$/.test(v) ? `${v}T00:00` : v).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "—";
 export const when = (v: Any) =>
   v ? new Date(v).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—";
 export const human = (s: Any) => {

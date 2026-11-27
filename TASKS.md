@@ -7,8 +7,14 @@
 - [x] **Phase 5 Orders and finance**: sync, validation, fulfilment, tracking, ledger, cash flow
 - [x] **Phase 6 Marketing and analytics**: campaigns, calendar, recommendations, assistant
 - [x] **Phase 7 Automation and hardening**: scheduler, modes, limits, emergency stop, end-to-end tests, deployment docs
+- [x] **Phase 8 Market data collection**: one-click and scheduled collection from key-free and connected sources
+- [x] **Phase 11 V2 foundation**: capital policy enforced on the server, Command Center, Opportunity Intelligence with labelled evidence and decisions, unified lifecycle, Performance & Learning (experiments, decision history), scenarios, feature status, eight-section navigation
+- [x] **Phase 10 Free Mode**: zero-cost default, server-side cost authorisation, local AI selection, Costs page, autostart
+- [x] **Phase 9 Simple Mode**: Generate Product Ideas, automatic preparation, ChatGPT prompts, smart upload, readiness, one-click publish, durable workflows
 
 ## Needs you
+
+- [ ] Record your real capital deposit (Finance & Risk → Capital & budgets) and review the capital policy
 
 - [ ] Install Docker Desktop (if wanted) and run `docker compose up -d --build`
 - [ ] Add an AI key; generate one real image and compare its logged cost with the provider's bill
@@ -18,6 +24,10 @@
 - [ ] Order one sample before publishing a product
 
 ## Next engineering work
+
+- [ ] Unify `general.working_capital` with the capital policy; apply the reserve to supplier order submission
+- [ ] Permitted review source (own shop reviews) for customer complaints; visits sync
+- [ ] Typed client pages from the API schema
 
 - [ ] Multi-property variations and GPSR fields for EU sales
 - [ ] Supplier and Etsy webhooks instead of polling

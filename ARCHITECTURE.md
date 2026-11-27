@@ -19,6 +19,12 @@ Browser ── Next.js 16 (UI, same-origin /api proxy) ── FastAPI ── Pos
 | `services/ai` | Router, providers, prompts |
 | `services/guard.py` | Authorisation, spend limits, idempotency |
 | `services/tasks.py`, `jobs.py` | Background jobs and scheduler |
+| `services/workflow.py` | Durable, resumable multi-step workflows (discover, prepare, publish) on top of jobs |
+| `services/discovery.py`, `launch.py` | Generate Product Ideas; automatic preparation, readiness, preview, one-click publish |
+| `services/creative.py`, `intake.py` | ChatGPT creative brief and prompts (versioned); drag-and-drop classification and checks |
+| `api/simple.py` | Simple Mode API (`/api/simple/...`) |
+| `services/costs.py`, `api/costs.py` | Free Mode: cost classification of every outside operation, enforcement, Costs page |
+| `services/ai/local.py` | Hardware detection and local model choice for Ollama |
 | `agents/registry.py` | The 14 agents and what each cannot do |
 | `frontend/src/app/(app)` | One folder per sidebar page; product workspace in `products/[id]` |
 
@@ -43,6 +49,22 @@ Browser ── Next.js 16 (UI, same-origin /api proxy) ── FastAPI ── Pos
 11. **Etsy OAuth by pasted URL.** Etsy requires HTTPS redirects; pasting the address avoids a public callback for local use.
 13. **Guidance is derived, not stored.** `services/guide.py` computes next steps and checklists from facts, so they cannot go stale.
 12. **Automation may submit supplier orders, never publish.** See `guard.ALWAYS_HUMAN`.
+14. **Workflows coordinate, services decide.** A workflow step only calls existing services. Steps store their own status, so a
+    restart resumes at the first unfinished step; external steps stay behind `guard.once`, so an interrupted call is reconciled by a
+    person rather than repeated. Optional steps cannot block publishing.
+15. **Two content bindings at publish.** The preview fingerprint must match at confirmation, and `state_hash` must still match while
+    publishing. The owner types the creative contribution; the app never writes or approves it.
+16. **Free Mode is enforced at two choke points.** Named operations pass `costs.check` (router, guard, sources, Etsy renewals); every
+    outbound HTTP request passes `costs.gate_http` before it is sent. Scheduled jobs carry an "automatic" flag and can never use a paid
+    operation. Unknown hosts are treated as paid.
+
+17. **Capital policy is one rule in one place.** `capital.check_spend` decides whether a planned expense respects the reserve and the
+    budgets. Opportunity gates, publishing and experiment budgets call it; the interface only explains it. The starting capital is a plan
+    until a deposit is recorded.
+18. **One lifecycle, computed.** `services/lifecycle.py` maps opportunity and product states onto a single business lifecycle instead of
+    adding a second state machine. Decisions are stored with their reason and evidence (`decisions`).
+19. **Features report their own status.** `intelligence.features` derives Fully functional / Connected to real data / Partially
+    implemented / Awaiting configuration / In development / Practice data from the configuration, and every main page shows it.
 
 ## Security summary
 

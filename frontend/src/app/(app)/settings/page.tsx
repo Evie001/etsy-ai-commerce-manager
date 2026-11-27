@@ -2,34 +2,41 @@
 
 import { useState } from "react";
 import { ExternalLink, Plus, Trash2 } from "lucide-react";
-import { toast } from "sonner";
 import { useAct } from "@/components/act";
+import { Cred } from "@/components/cred";
+import { Sources } from "@/components/market";
 import { Async, Check, Field, Go, Page, Panel, Pick, Status, Tag, useApi, useTab } from "@/components/kit";
+import { PolicyForm } from "@/components/capital";
+import { BusinessMode } from "@/components/readiness";
 import { useMe } from "@/components/me";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import Link from "next/link";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { Any, day, human, when } from "@/lib/api";
 
 const CUR: [string, string][] = [["USD", "USD"], ["EUR", "EUR"], ["GBP", "GBP"], ["MAD", "MAD"]];
-const TABS: [string, string][] = [["general", "Business"], ["preferences", "Preferences"], ["scoring", "Scoring"], ["ai", "AI providers"], ["prompts", "Prompts"], ["etsy", "Etsy"], ["suppliers", "Suppliers"], ["compliance", "Compliance"], ["account", "Account"]];
+const TABS: [string, string][] = [["general", "Business"], ["business", "Business mode"], ["capital", "Capital policy"], ["preferences", "Preferences"], ["scoring", "Scoring"], ["ai", "AI providers"], ["prompts", "Prompts"], ["etsy", "Etsy"], ["suppliers", "Suppliers"], ["sources", "Data sources"], ["compliance", "Compliance"], ["account", "Account"]];
 
 export default function Settings() {
   const me = useMe();
   const [tab, setTab] = useTab("general");
   const q = useApi("/settings");
   return (
-    <Page title="Settings" sub="Keys are stored encrypted and never shown again.">
+    <Page title="Settings" sub="Business settings, financial thresholds, integrations and system health. Keys are stored encrypted and never shown again." actions={<><Link href="/settings/status" className={buttonVariants({ variant: "outline" })}>System status</Link><Link href="/setup" className={buttonVariants()}>Complete setup (optional)</Link></>}>
       <Tabs value={tab} onValueChange={(v) => setTab(String(v))}>
         <div className="overflow-x-auto"><TabsList>{TABS.map(([k, l]) => <TabsTrigger key={k} value={k}>{l}</TabsTrigger>)}</TabsList></div>
         <TabsContent value="general" className="mt-4"><Async q={q}>{(d) => <General key={JSON.stringify(d.general)} v={d.general} />}</Async></TabsContent>
+        <TabsContent value="business" className="mt-4"><BusinessMode /></TabsContent>
+        <TabsContent value="capital" className="mt-4"><CapitalPolicy /></TabsContent>
         <TabsContent value="preferences" className="mt-4"><Async q={q}>{(d) => <Prefs key={JSON.stringify(d.preferences)} v={d.preferences} />}</Async></TabsContent>
         <TabsContent value="scoring" className="mt-4"><Async q={q}>{(d) => <Scoring key={JSON.stringify(d.scoring)} v={d.scoring} />}</Async></TabsContent>
         <TabsContent value="ai" className="mt-4"><Async q={q}>{(d) => <Ai key={JSON.stringify(d.ai)} v={d.ai} />}</Async></TabsContent>
         <TabsContent value="prompts" className="mt-4"><Prompts /></TabsContent>
         <TabsContent value="etsy" className="mt-4"><Etsy /></TabsContent>
         <TabsContent value="suppliers" className="mt-4"><div className="grid gap-4 lg:grid-cols-3">{["printify", "printful", "gelato"].map((p) => <Cred key={p} provider={p} />)}</div></TabsContent>
+        <TabsContent value="sources" className="mt-4"><Sources /></TabsContent>
         <TabsContent value="compliance" className="mt-4"><Terms /></TabsContent>
         <TabsContent value="account" className="mt-4"><Account owner={me.user.role === "owner"} /></TabsContent>
       </Tabs>
@@ -53,7 +60,7 @@ function General({ v }: { v: Any }) {
         <Field label="Workspace" hint="Practice and real figures are kept apart and never mixed." className="sm:col-span-2"><Pick value={f.workspace} onChange={set("workspace")} options={[["simulation", "Practice (nothing is real)"], ["live", "My real shop"]]} /></Field>
         <Field label="Seller country"><Input value={f.seller_country} maxLength={2} onChange={set("seller_country")} /></Field><Field label="Reporting currency"><Pick value={f.reporting_currency} onChange={set("reporting_currency")} options={CUR} /></Field>
         <Field label="Listing currency"><Pick value={f.listing_currency} onChange={set("listing_currency")} options={CUR} /></Field><Field label="Payout currency" hint="Etsy adds a conversion fee when it differs from the listing currency"><Pick value={f.payout_currency} onChange={set("payout_currency")} options={CUR} /></Field>
-        <Field label={`Working capital (${f.reporting_currency})`} hint="Cash you can spend on production today"><Input inputMode="decimal" value={f.working_capital} onChange={set("working_capital")} /></Field><Field label="Payout delay (days)" hint="Check your Etsy payment schedule"><Input inputMode="numeric" value={f.payout_delay_days} onChange={set("payout_delay_days")} /></Field>
+        <Field label="Payout delay (days)" hint="Check your Etsy payment schedule"><Input inputMode="numeric" value={f.payout_delay_days} onChange={set("payout_delay_days")} /></Field>
         <Field label="Payment reserve %" hint="If Etsy holds back part of your sales"><Input inputMode="decimal" value={f.payout_reserve_percent} onChange={set("payout_reserve_percent")} /></Field><Field label="Keep buyer data for (days)" hint="Names, addresses and messages of finished orders are then erased"><Input inputMode="numeric" value={f.buyer_data_retention_days} onChange={set("buyer_data_retention_days")} /></Field><Field label="Brand voice"><Input value={f.brand_voice} onChange={set("brand_voice")} /></Field>
         <Field label="Shop policies" hint="Used as facts in customer replies" className="sm:col-span-2"><Textarea rows={5} value={f.shop_policies} onChange={(e) => setF({ ...f, shop_policies: e.target.value })} /></Field>
       </div>
@@ -86,26 +93,6 @@ function Scoring({ v }: { v: Any }) {
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{W.map((k) => <Field key={k} label={`${human(k)} %`}><Input inputMode="numeric" value={f[k]} onChange={set(k)} /></Field>)}</div>
       <p className={`mt-2 text-sm ${sum !== 100 ? "text-destructive" : "text-muted-foreground"}`}>Total {sum}. Weights must add up to 100.</p>
       <div className="mt-4 grid gap-3 border-t pt-4 sm:grid-cols-3"><Field label="Volume that earns 100"><Input inputMode="numeric" value={f.demand_volume_cap} onChange={set("demand_volume_cap")} /></Field><Field label="Competing listings that earn 0"><Input inputMode="numeric" value={f.competition_listing_cap} onChange={set("competition_listing_cap")} /></Field><Field label="Margin that earns 100"><Input inputMode="decimal" value={f.target_margin_percent} onChange={set("target_margin_percent")} /></Field></div>
-    </Panel>
-  );
-}
-
-const LABEL: Record<string, string> = { api_key: "API key", keystring: "Keystring", shared_secret: "Shared secret", redirect_uri: "Redirect URI (https)", api_token: "API token", shop_id: "Shop ID", store_id: "Store ID (optional)" };
-
-function Cred({ provider, note }: { provider: string; note?: React.ReactNode }) {
-  const q = useApi("/credentials");
-  const { act } = useAct();
-  const [f, setF] = useState<Record<string, string>>({});
-  const c = (q.data ?? []).find((x: Any) => x.provider === provider);
-  if (!c) return <Panel title={human(provider)}><p className="text-sm text-muted-foreground">Loading…</p></Panel>;
-  return (
-    <Panel title={human(provider)} actions={c.configured ? <Status v={c.status === "untested" ? "unknown" : c.status} label={human(c.status)} /> : <Tag>Not set</Tag>}>
-      <div className="space-y-3">
-        {note}{c.verification && <p className="text-xs text-muted-foreground">{c.verification}</p>}
-        {c.configured && <p className="text-sm">Saved {c.hint}{c.status_message && <span className="block text-xs text-muted-foreground">{c.status_message}{c.last_tested_at && ` · ${when(c.last_tested_at)}`}</span>}</p>}
-        {c.fields.map((k: string) => <Field key={k} label={LABEL[k] ?? human(k)}><Input type={k.includes("uri") || k.endsWith("_id") ? "text" : "password"} autoComplete="off" value={f[k] ?? ""} onChange={(e) => setF({ ...f, [k]: e.target.value })} placeholder={c.configured ? "Enter a new value to replace" : ""} /></Field>)}
-        <div className="flex flex-wrap gap-2"><Go size="sm" disabled={!Object.values(f).some(Boolean)} run={async () => { if (await act(`/credentials/${provider}`, { method: "PUT", body: f }, { ok: "Saved securely" })) setF({}); }}>Save</Go>{c.configured && <><Go size="sm" variant="outline" run={async () => { const r = await act(`/credentials/${provider}/test`, { method: "POST" }); if (r) (r.ok ? toast.success : toast.error)(r.message); }}>Test</Go><Go size="sm" variant="ghost" run={() => act(`/credentials/${provider}`, { method: "DELETE" }, { confirm: { title: `Remove ${human(provider)}?`, message: "The stored key is deleted.", confirm: "Remove", danger: true } })}>Remove</Go></>}</div>
-      </div>
     </Panel>
   );
 }
@@ -204,4 +191,9 @@ function Account({ owner }: { owner: boolean }) {
       {owner && <Panel title="People"><ul className="mb-4 divide-y text-sm">{(users.data ?? []).map((x: Any) => <li key={x.id} className="flex items-center gap-2 py-2"><span className="flex-1">{x.email}</span><Tag>{human(x.role)}</Tag><Go size="xs" variant="ghost" run={() => act(`/users/${x.id}/active?active=${!x.is_active}`, { method: "POST" })}>{x.is_active ? "Deactivate" : "Activate"}</Go></li>)}</ul><div className="grid grid-cols-2 gap-3 border-t pt-4"><Field label="Email"><Input type="email" value={u.email} onChange={(e) => setU({ ...u, email: e.target.value })} /></Field><Field label="Role" hint="Operators work; viewers read"><Pick value={u.role} onChange={(v) => setU({ ...u, role: v })} options={["operator", "viewer", "owner"]} /></Field><Field label="Initial password" className="col-span-2"><Input type="password" autoComplete="new-password" value={u.password} onChange={(e) => setU({ ...u, password: e.target.value })} /></Field><Go className="col-span-2" disabled={u.password.length < 12 || !u.email} run={async () => { if (await act("/users", { body: u }, { ok: "Account created" })) setU({ ...u, email: "", password: "" }); }}>Add person</Go></div></Panel>}
     </div>
   );
+}
+
+function CapitalPolicy() {
+  const q = useApi("/capital");
+  return <Async q={q}>{(d) => <PolicyForm key={JSON.stringify(d.policy)} v={d.policy} cur={d.currency} />}</Async>;
 }

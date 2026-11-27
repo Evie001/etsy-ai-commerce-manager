@@ -5,7 +5,10 @@ import { Download, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useAct } from "@/components/act";
 import { Chart } from "@/components/charts";
 import { Async, Check, DataTable, Empty, Field, Go, KV, Nature, Page, Panel, Pick, Stat, Tag, useApi, useTab } from "@/components/kit";
+import { CapitalTab, MoneyHero, Scenarios } from "@/components/capital";
+import { StatementImport } from "@/components/statements";
 import { useMe } from "@/components/me";
+import { SectionStatus } from "@/components/v2";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -16,15 +19,18 @@ const CUR: [string, string][] = [["USD", "USD"], ["EUR", "EUR"], ["GBP", "GBP"],
 
 export default function Finance() {
   const me = useMe();
-  const [tab, setTab] = useTab("pnl"), [days, setDays] = useState("30");
+  const [tab, setTab] = useTab("capital"), [days, setDays] = useState("30");
   const [now] = useState(() => Date.now());
   const start = isoDay(new Date(now - (Number(days) - 1) * 864e5));
   const q = useApi(`/finance?start=${start}`);
   const { act } = useAct();
   return (
-    <Page title="Finance" sub="What came in, what went out and what you keep." actions={<><Pick label="Period" className="w-36" value={days} onChange={setDays} options={[["7", "Last 7 days"], ["30", "Last 30 days"], ["90", "Last 90 days"], ["365", "Last year"]]} /><Button variant="outline" onClick={() => download(`/finance/export?start=${start}`, "ledger.csv")}><Download /> Export CSV</Button></>}>
+    <Page title="Money" sub="What you have, what came in, what went out and your spending limits. Projections are always labelled." actions={<><Pick label="Period" className="w-36" value={days} onChange={setDays} options={[["7", "Last 7 days"], ["30", "Last 30 days"], ["90", "Last 90 days"], ["365", "Last year"]]} /><Button variant="outline" onClick={() => download(`/finance/export?start=${start}`, "ledger.csv")}><Download /> Export CSV</Button></>}>
+      <MoneyHero />
       <Tabs value={tab} onValueChange={(v) => setTab(String(v))}>
-        <div className="overflow-x-auto"><TabsList><TabsTrigger value="pnl">Profit & loss</TabsTrigger><TabsTrigger value="cash">Cash flow</TabsTrigger><TabsTrigger value="sim">Simulator</TabsTrigger><TabsTrigger value="ledger">Ledger</TabsTrigger><TabsTrigger value="fees">Fees</TabsTrigger><TabsTrigger value="fx">Exchange rates</TabsTrigger></TabsList></div>
+        <div className="overflow-x-auto"><TabsList><TabsTrigger value="capital">Capital & budgets</TabsTrigger><TabsTrigger value="pnl">Profit & loss</TabsTrigger><TabsTrigger value="cash">Cash flow</TabsTrigger><TabsTrigger value="scenarios">Scenarios</TabsTrigger><TabsTrigger value="sim">Price simulator</TabsTrigger><TabsTrigger value="ledger">Ledger</TabsTrigger><TabsTrigger value="statement">Etsy statement</TabsTrigger><TabsTrigger value="fees">Fees</TabsTrigger><TabsTrigger value="fx">Exchange rates</TabsTrigger></TabsList></div>
+        <TabsContent value="capital" className="mt-4"><CapitalTab /></TabsContent>
+        <TabsContent value="scenarios" className="mt-4"><Scenarios /></TabsContent>
         <TabsContent value="pnl" className="mt-4"><Async q={q}>{(d) => {
           const p = d.pnl, b = d.previous, m = (v: Any) => money(v, p.currency);
           return <div className="space-y-4">
@@ -46,10 +52,12 @@ export default function Finance() {
           </div>;
         }}</Async></TabsContent>
         <TabsContent value="sim" className="mt-4"><Simulator /></TabsContent>
+        <TabsContent value="statement" className="mt-4"><StatementImport /></TabsContent>
         <TabsContent value="ledger" className="mt-4"><Ledger start={start} /></TabsContent>
         <TabsContent value="fees" className="mt-4"><Async q={q}>{(d) => <Fees rows={d.fees} />}</Async></TabsContent>
         <TabsContent value="fx" className="mt-4"><Async q={q}>{(d) => <Fx rows={d.fx} />}</Async></TabsContent>
       </Tabs>
+      <SectionStatus section="finance" />
     </Page>
   );
 }

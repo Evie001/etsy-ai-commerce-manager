@@ -17,7 +17,7 @@ export const GLOSSARY: Record<string, [string, string]> = {
   contribution_note: ["Your creative part", "Etsy does not allow products made entirely by a machine. Write what you chose or changed: wording, colours, layout."],
   tags: ["Tags", "Up to 13 short phrases buyers might type. Each may have 20 characters."],
   taxfx: ["Exchange rate", "Etsy charges Moroccan sellers part of its fee in dirhams, so the app needs a rate to work out your profit."],
-  practice: ["Practice mode", "A safe copy of the app. Orders, suppliers and money are pretend, so you can try anything."],
+  practice: ["Practice mode", "A separate practice workspace. Orders, supplier steps and money are simulated and kept apart from real shop data; real publishing and payments stay locked."],
   livelock: ["Safety locks", "Two switches that must both be on before anything on Etsy or at a supplier can change."],
   roas: ["Return on ad spend", "Sales earned for each unit of money spent on ads. 3× means $3 of sales per $1."],
   resolution: ["Print quality", "Whether the picture has enough detail to look sharp at its printed size."],
@@ -30,7 +30,9 @@ type Fix = { label: string; href?: string; run?: "fx" };
 export const ERRORS: Record<string, { text?: string; fix?: Fix }> = {
   fx_missing: { text: "An exchange rate is missing, so profit cannot be worked out yet.", fix: { label: "Get today's rate", run: "fx" } },
   ai_not_configured: { text: "This needs an AI connection. You can add one in a minute, or use the option without AI.", fix: { label: "Connect AI", href: "/settings?tab=ai" } },
-  no_research: { text: "The app only suggests ideas from real data. Add some first.", fix: { label: "Add market data", href: "/research?tab=import" } },
+  no_research: { text: "The app only suggests ideas from real data. Add some first.", fix: { label: "Fetch market data", href: "/research" } },
+  etsy_permission: { fix: { label: "Open Data sources", href: "/settings?tab=sources" } },
+  source_budget: { fix: { label: "Change the limit", href: "/settings?tab=sources" } },
   design_required: { fix: { label: "Open designs", href: "?tab=design" } },
   files_missing: { fix: { label: "Add files", href: "?tab=files" } },
   human_contribution: { text: "Write a sentence or two about your own creative part (at least 40 characters). Etsy requires it." },
@@ -69,10 +71,11 @@ export const STAGE: Record<string, { label: string; next: string; help: string; 
 };
 export const STAGES = Object.keys(STAGE);
 
-export function verdict(o: { eligible: boolean; score: number; scoring: { coverage_percent?: number }; filters: { name: string; status: string; message: string }[]; inputs: { price_circular?: boolean } }): { tone: "good" | "warn" | "bad" | "info"; label: string; tip: string } {
+export function verdict(o: { eligible: boolean; score: number; scoring: { coverage_percent?: number }; filters: { name: string; status: string; message: string }[]; inputs: { price_circular?: boolean }; data_expired?: boolean }): { tone: "good" | "warn" | "bad" | "info"; label: string; tip: string } {
   const fail = o.filters.find((f) => f.status === "fail");
   if (fail?.name === "Intellectual property") return { tone: "bad", label: "Avoid", tip: "It may use a protected name. Change the idea." };
   if (fail?.name === "Etsy policy") return { tone: "bad", label: "Not allowed", tip: fail.message };
+  if (o.data_expired) return { tone: "info", label: "Needs fresh data", tip: "The licensed figures behind it were deleted. Fetch market data again." };
   if (fail && o.inputs.price_circular) return { tone: "info", label: "Needs a price", tip: "Enter the price you would charge to see if it is worth it." };
   if (fail && /cannot be calculated/.test(fail.message)) return { tone: "info", label: "Needs costs", tip: "Add what it costs to make and ship." };
   if (fail) return { tone: "warn", label: "Not profitable enough", tip: fail.message };

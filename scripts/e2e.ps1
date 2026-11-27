@@ -12,6 +12,8 @@ $env:ACM_DATABASE_URL = 'postgresql+psycopg://acm:acm_dev@127.0.0.1:5433/acm_e2e
 $env:ACM_STORAGE_PATH = Join-Path $env:TEMP ('acm-e2e-' + [guid]::NewGuid().ToString('N'))
 $env:ACM_RUN_SCHEDULER = 'false'
 $env:ACM_ALLOW_LIVE_ACTIONS = 'false'
+# Never use a local Ollama that happens to be running: results must not depend on this PC's model or speed.
+$env:ACM_OLLAMA_BASE_URL = 'http://127.0.0.1:9'
 $py = Join-Path $env:UV_PROJECT_ENVIRONMENT 'Scripts\python.exe'
 $procs = @()
 try {

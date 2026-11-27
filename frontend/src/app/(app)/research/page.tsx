@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Sparkles, Trash2 } from "lucide-react";
 import { useAct } from "@/components/act";
 import { More, Tip } from "@/components/friendly";
+import { FetchPanel } from "@/components/market";
 import { Chart } from "@/components/charts";
 import { Async, Check, Conf, DataTable, Empty, Field, FileDrop, Go, KV, Nature, Page, Panel, Pick, Tag, useApi, useTab } from "@/components/kit";
 import { useMe } from "@/components/me";
@@ -13,7 +14,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { Any, human, num, pct, when } from "@/lib/api";
+import { Any, day, human, num, pct, when } from "@/lib/api";
 
 const M = ({ m }: { m?: Any }) => m ? <span className="inline-flex items-center justify-end gap-1.5" title={`${m.source_detail} · retrieved ${when(m.retrieved_at)}`}>{num(m.value, 2)} <Nature v={m.nature} /></span> : <span className="text-muted-foreground">—</span>;
 
@@ -25,10 +26,11 @@ export default function Research() {
   const router = useRouter();
   const [open, setOpen] = useState<string | null>(null);
   return (
-    <Page title="Market Intelligence" sub="What buyers search for, and how many sellers compete. The app never invents numbers: they come from files or sources you add."
-      actions={<Go run={async () => { const r = await act("/opportunities/generate", { body: { count: 5 } }, { ok: "Opportunities generated" }); if (r) router.push("/opportunities"); }}><Sparkles /> Find product ideas</Go>}>
+    <Page title="Market Intelligence" sub="What buyers search for, and how many sellers compete. One click collects it. The app never invents numbers: each keeps its source and date."
+      actions={<Go variant="outline" run={async () => { const r = await act("/opportunities/generate", { body: { count: 5 } }, { ok: "Opportunities generated" }); if (r) router.push("/opportunities"); }}><Sparkles /> Find product ideas</Go>}>
+      <FetchPanel />
       <Tabs value={tab} onValueChange={(v) => setTab(String(v))}>
-        <TabsList><TabsTrigger value="keywords">Keywords</TabsTrigger><TabsTrigger value="import">Import data</TabsTrigger><TabsTrigger value="reviews">Review insights</TabsTrigger></TabsList>
+        <TabsList><TabsTrigger value="keywords">Keywords</TabsTrigger><TabsTrigger value="import">Add by hand</TabsTrigger><TabsTrigger value="reviews">Review insights</TabsTrigger></TabsList>
         <TabsContent value="keywords" className="mt-4">
           <Async q={q}>{(d) => (
             <Panel flush>
@@ -36,11 +38,12 @@ export default function Research() {
                 empty={<Empty title="No market data yet" action={<span className="flex flex-wrap justify-center gap-2"><Button onClick={() => setTab("import")}>Add a file</Button>{me.workspace === "simulation" && <Go variant="outline" run={() => act("/guide/sample", { method: "POST" }, { ok: "Sample data added" })}>Use sample data</Go>}</span>}>Add a keyword file from eRank or Google Trends, or try the sample data first.</Empty>}
                 cols={[
                   { key: "keyword", label: "Keyword", render: (r) => <span className="font-medium">{r.keyword}</span> },
-                  { key: "vol", label: "Searches / month", num: true, sort: (r) => Number(r.metrics.search_volume?.value ?? NaN) || null, render: (r) => <M m={r.metrics.search_volume} /> },
+                  { key: "vol", label: "Etsy searches / month", num: true, sort: (r) => Number(r.metrics.search_volume?.value ?? NaN) || null, render: (r) => <M m={r.metrics.search_volume} /> },
+                  { key: "goog", label: "Google searches / month", num: true, sort: (r) => Number(r.metrics.google_searches?.value ?? NaN) || null, render: (r) => <M m={r.metrics.google_searches} /> },
                   { key: "comp", label: "Competing listings", num: true, sort: (r) => Number(r.metrics.competition_listings?.value ?? NaN) || null, render: (r) => <M m={r.metrics.competition_listings} /> },
                   { key: "ratio", label: "Demand ÷ supply", num: true, sort: (r) => r.demand_supply_ratio, render: (r) => r.demand_supply_ratio ?? "—" },
-                  { key: "price", label: "Median price", num: true, render: (r) => <M m={r.metrics.price_median} /> },
-                  { key: "trend", label: "Trend", num: true, sort: (r) => r.trend?.momentum_percent, render: (r) => r.trend?.momentum_percent != null ? pct(r.trend.momentum_percent, 0) : r.trend ? `${r.trend.points} points` : "—" },
+                  { key: "price", label: "Market price", num: true, render: (r) => <M m={r.metrics.price_median ?? r.metrics.price_average} /> },
+                  { key: "trend", label: "Interest, vs last year", num: true, sort: (r) => r.trend?.year_percent, render: (r) => r.trend ? <span title={`${r.trend.measures}, through ${r.trend.through}`}>{r.trend.year_percent != null ? `${r.trend.year_percent > 0 ? "+" : ""}${pct(r.trend.year_percent, 0)}` : `${r.trend.points} points`} <span className="text-xs text-muted-foreground">{r.trend.measures.split(" ")[0]}</span></span> : "—" },
                   { key: "flag", label: "Flags", render: (r) => r.saturated ? <Tag tone="warn">Possibly saturated</Tag> : null },
                 ]} />
             </Panel>
@@ -65,12 +68,12 @@ function Keyword({ k, row, close }: { k: string; row: Any; close: () => void }) 
           <div key={name} className="rounded-lg border p-3">
             <div className="flex flex-wrap items-center gap-2 text-sm"><span className="font-medium">{human(name)}: {num(m.value, 2)} {m.unit}</span><Nature v={m.nature} /><Conf v={m.confidence} />
               <Button size="icon-xs" variant="ghost" className="ml-auto" aria-label={`Delete ${human(name)}`} onClick={() => act(`/research/observation/${m.id}`, { method: "DELETE" }, { ok: "Deleted" })}><Trash2 /></Button></div>
-            <p className="mt-1 text-xs text-muted-foreground">{m.source_detail || m.source} · retrieved {when(m.retrieved_at)}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{m.source_detail || m.source} {m.country && ` · ${m.country}`}{m.observed_on && ` · describes ${day(m.observed_on)}`} · retrieved {when(m.retrieved_at)}{m.expires_at && ` · deleted ${when(m.expires_at)} under its licence`}</p>
           </div>
         ))}
         {t.data?.series.length > 0 && (
           <div className="rounded-lg border p-3">
-            <p className="mb-2 text-sm font-medium">Relative interest (0–100), not search volume</p>
+            <p className="mb-2 text-sm font-medium">{t.data.measures}{t.data.measures.startsWith("Google Trends") && ": relative, 0–100, not search volume"}</p>
             <Chart label="Trend" kind="area" height={200} data={t.data.series} x="period" fmt={(v) => num(v)} series={[{ key: "value", label: "Interest", color: 1 }]} />
             {t.data.seasonality ? <KV k="Peak month" v={`${new Date(2026, t.data.seasonality.peak_month - 1).toLocaleString("en", { month: "long" })} (${t.data.seasonality.peak_ratio}× average)`} /> : <p className="text-xs text-muted-foreground">About a year of data is needed for seasonality.</p>}
           </div>
