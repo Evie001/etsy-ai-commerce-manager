@@ -69,6 +69,6 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: docker compose up -d --build --wait --wait-timeout 300 api web worker beat
-      - run: curl -sf http://localhost:3000/api/health
+      - run: curl -sf --retry 10 --retry-all-errors --retry-delay 3 http://localhost:3000/api/health
       - run: docker compose logs --tail 50
         if: always()

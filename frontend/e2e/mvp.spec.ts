@@ -74,11 +74,11 @@ test("first run creates the owner account", async () => {
   await shot(page, "02c-welcome-ai");
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: /Take me to the home page/ }).click();
-  // The Command Center is the landing page, with one primary action.
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("Command Center");
-  await expect(page.getByRole("button", { name: "Find My Next Business Opportunity" })).toBeVisible();
-  await expect(page.getByText("Practice mode")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Recommended next actions" })).toBeVisible();
+  // Home is the landing page, with one way in for a new shop.
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^Good (morning|afternoon|evening)/);
+  await expect(page.getByRole("button", { name: "Find an idea" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Practice ·/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Start your first product" })).toBeVisible();
   // The rest of this file exercises the advanced tools step by step.
   await csrfPost(page, "/api/guide/experience", { simple: false }, "PUT");
   await page.reload();
@@ -86,7 +86,7 @@ test("first run creates the owner account", async () => {
 });
 
 test("every page loads", async () => {
-  for (const [href, h] of [["/research", "Market Intelligence"], ["/opportunities", "Opportunity Intelligence"], ["/opportunities/manage", "Opportunity table"], ["/performance", "Performance & Learning"], ["/settings/status", "System status"], ["/studio", "Design Studio"], ["/mockups", "Mockup Studio"], ["/pipeline", "Product Pipeline"], ["/listings", "Listings & Launch"], ["/suppliers", "Suppliers"], ["/orders", "Orders"], ["/customer-service", "Customer Service"], ["/marketing", "Growth & Marketing"], ["/finance", "Finance & Risk"], ["/analyst", "AI Business Analyst"], ["/automations", "Automations"], ["/activity", "Activity Logs"], ["/settings", "Settings & Integrations"]]) {
+  for (const [href, h] of [["/research", "Market Intelligence"], ["/opportunities", "Ideas"], ["/opportunities/manage", "Opportunity table"], ["/performance", "Results"], ["/settings/status", "System status"], ["/studio", "Design Studio"], ["/mockups", "Mockup Studio"], ["/pipeline", "Product Pipeline"], ["/listings", "Listings"], ["/suppliers", "Suppliers"], ["/orders", "Orders"], ["/customer-service", "Customer Service"], ["/marketing", "Marketing"], ["/finance", "Money"], ["/analyst", "AI Business Analyst"], ["/automations", "Automations"], ["/activity", "Activity Logs"], ["/settings", "Settings"]]) {
     await page.goto(href);
     await expect(page.getByRole("heading", { name: h, level: 1 })).toBeVisible();
     await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
@@ -272,7 +272,7 @@ test("dark mode and small screens have no horizontal overflow", async () => {
   await page.goto("/");
   await shot(page, "21-mobile");
   await page.getByRole("button", { name: "Open menu" }).click();
-  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings & Integrations" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings", exact: true })).toBeVisible();
 });
 
 test("sign out ends the session", async () => {

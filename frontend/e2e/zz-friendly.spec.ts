@@ -24,11 +24,11 @@ test.beforeAll(async ({ browser }) => {
   await page.getByLabel("Email").fill("owner@example.com");
   await page.getByLabel("Password").fill(PW);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("Command Center");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^Good (morning|afternoon|evening)/);
   // These checks cover the advanced tools; the simplified workflow has its own file.
   await page.evaluate(() => fetch("/api/guide/experience", { method: "PUT", headers: { "Content-Type": "application/json", "X-CSRF-Token": document.cookie.match(/acm_csrf=([^;]+)/)?.[1] ?? "" }, body: JSON.stringify({ simple: false }) }));
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("Command Center");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^Good (morning|afternoon|evening)/);
 });
 test.afterAll(() => expect(errors).toEqual([]));
 
@@ -106,13 +106,13 @@ test("a missing detail is explained with a way to fix it", async () => {
   await expect(page.getByText("Pricing guidance")).toBeVisible();
 });
 
-test("command center says what to do next", async () => {
+test("home says what to do next", async () => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Command Center", level: 1 })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Recommended next actions" })).toBeVisible();
-  await expect(page.getByText("Most valuable next step")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^Good (morning|afternoon|evening)/);
+  await expect(page.getByRole("region", { name: "Do this next" })).toBeVisible();
+  await page.getByText("Money details, budgets and activity").click(); // money details start closed
   await expect(page.getByText("Available cash")).toBeVisible();
-  await expect(page.getByText("Capital over 90 days")).toBeVisible();
+  await expect(page.getByText("Money over 90 days").first()).toBeVisible();
   await shot("35-home");
 });
 
@@ -154,12 +154,14 @@ test("AI usage is visible", async () => {
 test("simple and advanced mode", async () => {
   await page.goto("/opportunities");
   const nav = page.getByRole("navigation", { name: "Main" });
-  // The button shows the current mode; this file runs in Advanced Mode.
-  await page.getByRole("button", { name: "Advanced Mode" }).click();
-  await expect(page.getByRole("button", { name: "Simple Mode" })).toBeVisible();
+  // The switch lives in the workspace menu; this file runs in Advanced Mode.
+  await page.getByRole("button", { name: /^Practice ·/ }).click();
+  const menu = page.getByRole("dialog", { name: "Workspace" });
+  await menu.getByRole("button", { name: "Show essentials" }).click();
+  await expect(menu.getByRole("button", { name: "Show every tool" })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Activity log" })).toHaveCount(0); // Simple: only the current section's sub-pages
-  await page.getByRole("button", { name: "Simple Mode" }).click();
-  await expect(page.getByRole("button", { name: "Advanced Mode" })).toBeVisible();
+  await menu.getByRole("button", { name: "Show every tool" }).click();
+  await expect(menu.getByRole("button", { name: "Show essentials" })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Activity log" })).toBeVisible(); // Advanced: every sub-page
 });
 
@@ -171,7 +173,7 @@ test("phone layout", async () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), href).toBeLessThanOrEqual(0);
   }
   await page.goto("/");
-  await expect(page.getByRole("navigation", { name: "Quick" }).getByRole("link", { name: "Studio" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Quick" }).getByRole("link", { name: "Products" })).toBeVisible();
   await shot("37-phone-home");
   await page.goto("/create?manual=1");
   await expect(page.getByRole("heading", { name: "What would you like to sell?" })).toBeVisible();

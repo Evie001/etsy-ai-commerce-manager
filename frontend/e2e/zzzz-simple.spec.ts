@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 
-// The connected workflow in practice mode: Command Center -> Find My Next Business Opportunity -> Approve for development -> prompts ->
+// The connected workflow in practice mode: Home -> Find an idea -> Approve for development -> prompts ->
 // upload -> automatic checks -> preview -> confirm -> published (local Etsy stand-in) -> Products.
 const SHOTS = process.env.E2E_SHOTS;
 const CONTRIB = "I chose this idea, directed the style and colours in ChatGPT and picked the best of several versions.";
@@ -61,21 +61,21 @@ test.afterAll(() => expect(errors).toEqual([]));
 test("the eight sections of the business", async () => {
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "Main" });
-  for (const l of ["Command Center", "Opportunity Intelligence", "Product Studio", "Listings & Launch", "Finance & Risk", "Growth & Marketing", "Performance & Learning", "Settings & Integrations"])
+  for (const l of ["Home", "Ideas", "Products", "Listings", "Results", "Money", "Marketing", "Settings"])
     await expect(nav.getByRole("link", { name: l, exact: true })).toBeVisible();
-  await nav.getByRole("link", { name: "Finance & Risk", exact: true }).click();
+  await nav.getByRole("link", { name: "Money", exact: true }).click();
   await expect(nav.getByRole("link", { name: "Costs & Free Mode" })).toBeVisible(); // sub-pages of the current section
   await expect(page.getByRole("tab", { name: "Capital & budgets" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByText("Planned capital")).toBeVisible(); // $100 is a plan until a deposit is recorded
   await shot("40-finance-capital");
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Recommended next actions" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^Good (morning|afternoon|evening)/);
   await shot("39-command-center");
 });
 
 test("find my next business opportunity", async () => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Find My Next Business Opportunity" }).click();
+  await page.getByRole("button", { name: /^Find (an|a new) idea$/ }).first().click();
   await expect(page).toHaveURL(/\/opportunities/);
   await expect(page.getByRole("region", { name: "Conclusion" })).toBeVisible({ timeout: 60_000 });
   await expect(page.getByText("What could not be measured")).toBeVisible();
@@ -84,7 +84,7 @@ test("find my next business opportunity", async () => {
   await expect(page.getByText("Arguments against")).toBeVisible();
   await expect(page.getByText("Customer complaints and unmet needs")).toBeVisible();
   await expect(page.getByText("Unknown").first()).toBeVisible(); // missing information is shown as unknown, never invented
-  await expect(page.getByRole("button", { name: "Monitor" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Keep an eye on it" })).toBeVisible();
   await shot("41b-opportunity");
 });
 
@@ -192,8 +192,10 @@ test("simple orders, setup wizard and phone layout", async () => {
 
 test("development mode and launch readiness", async () => {
   await page.goto("/");
-  await expect(page.getByText("Development Mode: nothing real is published, ordered or charged").first()).toBeVisible();
-  await expect(page.getByText("Launch readiness").first()).toBeVisible();
+  await page.getByRole("button", { name: /^Practice · Development/ }).click();
+  await expect(page.getByRole("dialog", { name: "Workspace" }).getByText("Real publishing, supplier orders and paid services are locked.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("link", { name: /^Before launch/ })).toBeVisible();
   await page.goto("/readiness");
   await expect(page.getByText("Not commercially validated").first()).toBeVisible();
   await expect(page.getByText("Deferred production verification").first()).toBeVisible();
@@ -211,7 +213,7 @@ test("development mode and launch readiness", async () => {
 test("costs and free mode: nothing costs money by default", async () => {
   await page.goto("/costs");
   await expect(page.getByText("Free Mode is on: no service charges this month")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Free Mode", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /· Free$/ })).toBeVisible(); // Free Mode shown in the workspace menu
   const row = page.locator("li").filter({ hasText: "OpenAI API" });
   await expect(row.getByText("Known paid")).toBeVisible();
   await expect(page.getByText("Local AI on this computer")).toBeVisible();

@@ -23,11 +23,11 @@ test.beforeAll(async ({ browser }) => {
   await page.getByLabel("Email").fill("owner@example.com");
   await page.getByLabel("Password").fill("correct horse battery");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("Command Center");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^Good (morning|afternoon|evening)/);
   // These checks cover the advanced tools; the simplified workflow has its own file.
   await page.evaluate(() => fetch("/api/guide/experience", { method: "PUT", headers: { "Content-Type": "application/json", "X-CSRF-Token": document.cookie.match(/acm_csrf=([^;]+)/)?.[1] ?? "" }, body: JSON.stringify({ simple: false }) }));
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("Command Center");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^Good (morning|afternoon|evening)/);
 });
 test.afterAll(() => expect(errors).toEqual([]));
 
