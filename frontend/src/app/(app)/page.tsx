@@ -8,6 +8,7 @@ import { Artwork } from "@/components/artwork";
 import { Chart } from "@/components/charts";
 import { More } from "@/components/friendly";
 import { Async, Go, Nature, Panel, Tag, useApi } from "@/components/kit";
+import { Journey } from "@/components/journey";
 import { useMe } from "@/components/me";
 import { PHASE, Progress } from "@/components/simple";
 import { StudioIllustration } from "@/components/studio-art";
@@ -79,6 +80,8 @@ function Body({ d, products, loadingProducts }: { d: Any; products?: Any[]; load
           </aside>
         </div>
       )}
+
+      <Journey />
 
       <Shelf products={shop} loading={loadingProducts} />
 

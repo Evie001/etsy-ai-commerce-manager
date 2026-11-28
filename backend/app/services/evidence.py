@@ -23,9 +23,10 @@ LABEL = {"direct_marketplace": "Direct Etsy evidence", "third_party_estimate": "
          "general_trend": "General trend signal (not Etsy demand)", "own_business": "Your own business results",
          "ai_hypothesis": "AI hypothesis", "unknown": "Unknown"}
 # Days after which a figure of this kind should be refreshed before relying on it for a decision.
-STALE_DAYS = {"search_volume": 90, "clicks": 90, "ctr": 90, "competition_listings": 60, "price_median": 60, "price_average": 60,
+STALE_DAYS = {"sales_estimate": 90, "search_volume": 90, "clicks": 90, "ctr": 90, "competition_listings": 60, "price_median": 60, "price_average": 60,
               "trend_index": 180, "pinterest_growth": 90, "google_searches": 120, "google_trending_min": 14}
 DEFAULT_STALE = 120
+GENERAL_SCOPES = ("google_search", "google_trends", "pinterest", "wikipedia", "calendar", "indirect")
 # What each metric can decide. Every stored figure must serve a decision.
 USE = {"search_volume": "Is there Etsy demand? (demand score, Validated status)", "clicks": "Do searchers click? (demand quality)",
        "ctr": "Do searchers click? (demand quality)", "competition_listings": "How crowded is it? (competition score)",
@@ -41,6 +42,8 @@ def directness(o: Observation) -> str:
     src = f"{o.source} {o.source_detail}".lower()
     if o.nature == "simulated":
         return "unknown"
+    if scope in GENERAL_SCOPES:  # the owner said it is a signal outside Etsy, whatever the metric is called
+        return "general_trend"
     if "etsy_stats" in src or "shop stats" in src or "etsy api" in src or "marketplace insights" in src or o.source in ("etsy", "etsy_market"):
         return "direct_marketplace" if o.nature == "observed" else "third_party_estimate"
     if scope == "etsy" or o.metric in ("search_volume", "competition_listings", "price_median", "price_average", "clicks", "ctr"):

@@ -127,9 +127,13 @@ def discover_view(db: Db, user: Viewer):
     return jsonable_encoder(discovery.ideas_view(db, W.latest(db, "discover", f"discover-{env}"), env))
 
 
+class CreateIn(BaseModel):
+    acknowledge_weak: bool = False  # the owner saw why the evidence is weak and approves anyway
+
+
 @api.post("/ideas/{oid}/create")
-def create_product(oid: str, db: Db, user: Operator):
-    p, wf = launch.create_from_idea(db, get_or_404(db, Opportunity, oid), user.email)
+def create_product(oid: str, db: Db, user: Operator, body: CreateIn | None = None):
+    p, wf = launch.create_from_idea(db, get_or_404(db, Opportunity, oid), user.email, acknowledge_weak=bool(body and body.acknowledge_weak))
     return {"product_id": p.id, "workflow": W.view(db.get(Workflow, wf.id))}
 
 
@@ -192,6 +196,10 @@ def workspace(pid: str, db: Db, user: Viewer):
     p = get_or_404(db, Product, pid)
     launch.sync_listing(db, p)
     studio.refresh_stage(db, p)
+    if creative.current(db, p) is None and W.active(db, "prepare", p.id) is None:
+        # Products made outside "Make this product" (product creator, sample data, Etsy import, older ideas) never ran
+        # the prepare step, so write free rule-based prompts now instead of leaving the picture prompts tab empty.
+        creative.generate(db, p, actor="system", use_ai=False)
     d = _workspace(db, p)
     db.commit()
     return d

@@ -65,7 +65,8 @@ def test_listing_import_is_read_only_and_records_view_differences(client, db, fx
     assert r["imported"] == 0 and r["updated"] == 2 and r["stats"] == 2
     assert {c["to"] for c in r["state_changes"]} == {"active"}
     s = db.scalar(select(ListingStat).where(ListingStat.product_id == p.id))
-    assert s.visits == 12 and s.favorites == 1 and s.nature == "actual" and "Etsy API" in s.source
+    # the API counts page views, not visits: they are kept as views and visits stay unknown
+    assert s.views == 12 and s.visits is None and s.favorites == 1 and s.nature == "actual" and "Etsy API" in s.source
 
 
 @respx.mock

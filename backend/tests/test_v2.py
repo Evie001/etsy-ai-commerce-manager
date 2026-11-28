@@ -129,11 +129,14 @@ def test_decisions_keep_their_reason_and_evidence(client, db, fx, simulated_ai):
     assert r["lifecycle"]["key"] == "monitoring"
     d = db.scalar(select(Decision).where(Decision.entity_id == c["id"]))
     assert d.decision == "monitoring" and d.reason == "Wait for the autumn data" and "score" in d.evidence
-    r = ok(client.post(f"/api/intel/opportunities/{c['id']}/decide", json={"decision": "approve", "reason": "Measured demand"}))
+    r = client.post(f"/api/intel/opportunities/{c['id']}/decide", json={"decision": "approve", "reason": "Measured demand"})
+    assert r.status_code == 409 and r.json()["error"]["code"] == "weak_evidence"  # practice data: weak, never approved silently
+    r = ok(client.post(f"/api/intel/opportunities/{c['id']}/decide", json={"decision": "approve", "reason": "Measured demand", "acknowledge_weak": True}))
     assert r["product_id"]
     p = db.get(Product, r["product_id"])
     assert lifecycle.product_stage(p) in ("in_development", "quality_review")
-    assert len(ok(client.get(f"/api/decisions?entity_id={c['id']}"))) == 2
+    hist = ok(client.get(f"/api/decisions?entity_id={c['id']}"))
+    assert len(hist) == 2 and hist[0]["evidence"]["weak_evidence_acknowledged"] and "review" in hist[0]["evidence"]
 
 
 def test_rejected_opportunity_cannot_be_approved_when_it_fails(client, db, fx, simulated_ai):
@@ -192,7 +195,8 @@ def test_experiment_records_baseline_and_conclusion(client, db, fx, simulated_ai
     assert e["status"] == "running" and e["baseline"] is not None and e["enough_evidence"] is False
     e = ok(client.post(f"/api/experiments/{e['id']}/conclude", json={"verdict": "collect_more", "outcome": "Too early", "time_minutes": 90}))
     assert e["status"] == "concluded" and e["verdict_label"] == "Collect more evidence"
-    assert db.scalar(select(func.count()).select_from(Decision).where(Decision.entity_type == "experiment")) == 1
+    # planned, started and concluded are each kept in the decision history
+    assert db.scalar(select(func.count()).select_from(Decision).where(Decision.entity_type == "experiment")) == 3
 
 
 def test_experiment_budget_respects_the_policy(client, db):

@@ -155,6 +155,7 @@ test("generate, inspect and approve an opportunity", async () => {
   await expect(page.getByRole("dialog").getByText("You keep").first()).toBeVisible();
   await shot(page, "07-opportunity");
   await page.getByRole("dialog").getByRole("button", { name: "Make this product" }).click();
+  await page.getByRole("button", { name: "I understand. Go ahead anyway" }).click(); // simulated evidence is never approved silently
   await expect(page).toHaveURL(/\/products\//);
 });
 

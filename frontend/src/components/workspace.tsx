@@ -4,7 +4,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowDown, ArrowUp, CheckCircle2, Circle, ExternalLink, FileDown, ImageUp, Loader2, PartyPopper, Rocket, Trash2, Upload, Wand2 } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUp, Check as Tick, CheckCircle2, Circle, ClipboardCopy, ExternalLink, FileDown, ImageUp, Loader2, Megaphone, MessageSquareText, PartyPopper, Rocket, Sparkles, Trash2, Upload, Wand2 } from "lucide-react";
 import { useAct } from "@/components/act";
 import { More } from "@/components/friendly";
 import { Artwork } from "@/components/artwork";
@@ -41,20 +41,67 @@ function Workspace({ w }: { w: Any }) {
       {w.publish && (w.publish.running || w.publish.status !== "succeeded") && <Progress wf={w.publish} title="Publishing to Etsy" />}
       <Overview w={w} published={published} go={setTab} fix={fix} />
       <Tabs value={tab} onValueChange={(v) => setTab(String(v))}>
-        <div className="overflow-x-auto"><TabsList>
-          <TabsTrigger value="info">1. Details</TabsTrigger>
-          <TabsTrigger value="prompts">2. Picture prompts</TabsTrigger>
-          <TabsTrigger value="upload">3. Pictures & files</TabsTrigger>
-          <TabsTrigger value="publish">4. Listing preview</TabsTrigger>
-          <TabsTrigger value="marketing">Marketing</TabsTrigger>
-        </TabsList></div>
-        <TabsContent value="info" className="mt-4"><Info w={w} /></TabsContent>
-        <TabsContent value="prompts" className="mt-4"><Prompts w={w} go={setTab} /></TabsContent>
-        <TabsContent value="upload" className="mt-4"><Uploads w={w} go={setTab} /></TabsContent>
-        <TabsContent value="publish" className="mt-4"><Publish w={w} fix={fix} /></TabsContent>
-        <TabsContent value="marketing" className="mt-4"><Marketing w={w} /></TabsContent>
+        <Steps w={w} tab={tab} published={published} />
+        <TabsContent value="info" className="mt-6 animate-in fade-in-0 slide-in-from-bottom-1"><Info w={w} /><NextStep go={setTab} to="prompts" label="Next: make the pictures" /></TabsContent>
+        <TabsContent value="prompts" className="mt-6 animate-in fade-in-0 slide-in-from-bottom-1"><Prompts w={w} go={setTab} /><NextStep go={setTab} to="upload" label="Next: upload the pictures" /></TabsContent>
+        <TabsContent value="upload" className="mt-6 animate-in fade-in-0 slide-in-from-bottom-1"><Uploads w={w} go={setTab} /><NextStep go={setTab} to="publish" label="Next: preview and publish" /></TabsContent>
+        <TabsContent value="publish" className="mt-6 animate-in fade-in-0 slide-in-from-bottom-1"><Publish w={w} fix={fix} /></TabsContent>
+        <TabsContent value="marketing" className="mt-6 animate-in fade-in-0 slide-in-from-bottom-1"><Marketing w={w} /></TabsContent>
       </Tabs>
     </Page>
+  );
+}
+
+/** The four steps as a tracker: each card says what the step is and how far it is, ticked once done. */
+function Steps({ w, tab, published }: { w: Any; tab: string; published: boolean }) {
+  const p = w.product, need = (w.checklist ?? []).filter((c: Any) => c.required), got = need.filter((c: Any) => c.done).length;
+  const steps = [
+    { v: "info", n: 1, title: "Details", sub: w.listing ? "Title, price and profit" : w.prepare?.running ? "Being written…" : "Listing not written yet", done: !!w.listing && p.price != null },
+    { v: "prompts", n: 2, title: "Picture prompts", sub: w.prompts ? "Copy into ChatGPT" : "Being written…", done: !!w.prompts && w.images.length > 0 },
+    { v: "upload", n: 3, title: "Pictures & files", sub: need.length ? `${got} of ${need.length} needed` : `${w.images.length} uploaded`, done: need.length > 0 && got === need.length },
+    { v: "publish", n: 4, title: "Listing preview", sub: published ? "Published" : w.readiness?.label ?? "Check and publish", done: published },
+  ];
+  const doneCount = steps.filter((s) => s.done).length;
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center gap-3">
+        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Steps done" aria-valuenow={doneCount} aria-valuemin={0} aria-valuemax={4}>
+          <div className="h-full rounded-full bg-gradient-to-r from-primary/70 to-primary transition-[width] duration-700" style={{ width: `${(doneCount / 4) * 100}%` }} />
+        </div>
+        <span className="text-xs font-medium text-muted-foreground tabular-nums">{doneCount} of 4 steps done</span>
+      </div>
+      <TabsList variant="line" className="grid h-auto w-full grid-cols-2 gap-2 p-0 group-data-horizontal/tabs:h-auto md:grid-cols-[repeat(4,minmax(0,1fr))_auto]">
+        {steps.map((s) => {
+          const on = tab === s.v;
+          return (
+            <TabsTrigger key={s.v} value={s.v} className={cn("h-auto justify-start gap-3 rounded-2xl border-0 bg-card px-3 py-3 text-left whitespace-normal ring-1 ring-border/70 after:hidden hover:ring-primary/40",
+              "data-active:bg-primary/6 data-active:shadow-[0_6px_20px_-10px_var(--primary)] data-active:ring-2 data-active:ring-primary dark:data-active:border-transparent dark:data-active:bg-primary/10")}>
+              <span className={cn("flex size-9 shrink-0 items-center justify-center rounded-full font-display text-base font-semibold transition-colors",
+                s.done ? "bg-emerald-600/15 text-emerald-700 dark:text-emerald-300" : on ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground")}>
+                {s.done ? <Tick className="size-4.5" strokeWidth={3} aria-label="Done" /> : s.n}
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-foreground">{s.n}. {s.title}</span>
+                <span className="block truncate text-xs font-normal text-muted-foreground">{s.sub}</span>
+              </span>
+            </TabsTrigger>
+          );
+        })}
+        <TabsTrigger value="marketing" className="h-auto flex-col gap-1 rounded-2xl px-4 py-3 text-xs font-medium whitespace-normal border-dashed border-border after:hidden hover:border-primary/50 data-active:bg-primary/6 data-active:text-primary data-active:ring-2 data-active:ring-primary dark:data-active:border-transparent dark:data-active:bg-primary/10">
+          <Megaphone className="size-4" /> Marketing
+        </TabsTrigger>
+      </TabsList>
+    </div>
+  );
+}
+
+function NextStep({ go, to, label }: { go: (t: string) => void; to: string; label: string }) {
+  return (
+    <div className="mt-8 flex justify-end border-t pt-5">
+      <Button size="lg" className="group gap-2 rounded-full px-6" onClick={() => { go(to); window.scrollTo({ top: 0, behavior: "smooth" }); }}>
+        {label} <ArrowRight className="transition-transform group-hover:translate-x-0.5" />
+      </Button>
+    </div>
   );
 }
 
@@ -113,11 +160,18 @@ function Info({ w }: { w: Any }) {
   const [f, setF] = useState({ title: li?.title ?? "", description: li?.description ?? "", tags: (li?.tags ?? []).join(", "), price: p.price ?? "" });
   const save = () => act(`/simple/products/${p.id}`, { method: "PATCH", body: { title: f.title, description: f.description, tags: f.tags.split(",").map((t: string) => t.trim()).filter(Boolean), price: f.price || undefined } }, { ok: "Saved. Checks updated." }).then((x) => x && setEdit(false));
   const m = (v: Any) => money(v, p.currency);
+  const [more, setMore] = useState(false);
   return (
-    <div className="grid gap-4 lg:grid-cols-3">
-      <div className="space-y-4 lg:col-span-2">
-        <Panel title="Listing" sub={li ? (li.origin === "ai" ? "Written by AI from your facts" : "Written from your facts") : "Being written"} actions={li && li.status !== "published" && (edit ? <><Button size="sm" variant="ghost" onClick={() => setEdit(false)}>Cancel</Button><Go size="sm" run={save}>Save</Go></> : <Button size="sm" variant="outline" onClick={() => setEdit(true)}>Edit</Button>)}>
-          {!li ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Writing the title, description and tags…</p> : edit ? (
+    <div className="space-y-5">
+    <div className="grid gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
+      <div className="space-y-5">
+        <Panel title={<span className="flex items-center gap-2"><Sparkles className="size-4 text-primary" /> Your listing</span>} sub={li ? (li.origin === "ai" ? "Written by AI from your product facts. Change anything you like." : "Written from your product facts. Change anything you like.") : w.prepare?.running ? "Being written" : "Not written yet"} actions={li && li.status !== "published" && (edit ? <><Button size="sm" variant="ghost" onClick={() => setEdit(false)}>Cancel</Button><Go size="sm" run={save}>Save</Go></> : <Button size="sm" variant="outline" onClick={() => setEdit(true)}>Edit</Button>)}>
+          {!li ? (w.prepare?.running ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Writing the title, description and tags…</p> : (
+            <div className="space-y-3 text-sm">
+              <p className="text-muted-foreground">No listing yet. The app writes the title, description and tags from your product details with free tools. Nothing is published or spent.</p>
+              <Go run={() => act(`/simple/products/${p.id}/prepare`, { body: {} }, { ok: "Writing the listing" })}><Wand2 /> Write the listing</Go>
+            </div>
+          )) : edit ? (
             <div className="space-y-3">
               <Field label={`Title (${f.title.length}/140)`}><Input value={f.title} maxLength={140} onChange={(e) => setF({ ...f, title: e.target.value })} /></Field>
               <Field label="Description"><Textarea rows={10} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></Field>
@@ -125,10 +179,20 @@ function Info({ w }: { w: Any }) {
               <Field label={`Price (${p.currency})`}><Input type="number" step="0.01" min="0.2" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} className="w-40" /></Field>
             </div>
           ) : (
-            <div className="space-y-3 text-sm">
-              <p className="text-base font-medium text-pretty">{li.title}</p>
-              <p className="whitespace-pre-wrap text-muted-foreground">{li.description}</p>
-              <div className="flex flex-wrap gap-1.5">{li.tags.map((t: string) => <Tag key={t}>{t}</Tag>)}</div>
+            <div className="space-y-4 text-sm">
+              <div>
+                <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Title</p>
+                <p className="mt-1 font-display text-xl leading-snug font-semibold text-pretty md:text-2xl">{li.title}</p>
+              </div>
+              <div>
+                <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Description</p>
+                <p className={cn("mt-1 whitespace-pre-wrap text-muted-foreground", !more && "line-clamp-4")}>{li.description}</p>
+                <button className="mt-1 text-sm font-medium text-primary hover:underline" onClick={() => setMore(!more)}>{more ? "Show less" : "Read the whole description"}</button>
+              </div>
+              <div>
+                <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Search tags · {li.tags.length} of 13</p>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">{li.tags.map((t: string) => <span key={t} className="rounded-full bg-primary/8 px-2.5 py-1 text-xs font-medium text-primary dark:bg-primary/12">#{t}</span>)}</div>
+              </div>
               {li.faqs?.length > 0 && <More label={`Frequently asked questions (${li.faqs.length})`}><dl className="space-y-2">{li.faqs.map((x: Any) => <div key={x.q}><dt className="font-medium">{x.q}</dt><dd className="text-muted-foreground">{x.a}</dd></div>)}</dl></More>}
               <More label="Category, materials, shipping and disclosures">
                 <div className="grid gap-x-6 sm:grid-cols-2">
@@ -142,18 +206,10 @@ function Info({ w }: { w: Any }) {
             </div>
           )}
         </Panel>
-        <Panel title="Product" sub="Prepared from the idea and its research">
-          <div className="space-y-2 text-sm">
-            <KV k="Concept" v={p.meta.concept || "—"} /><KV k="For" v={p.meta.audience || "—"} /><KV k="Positioning" v={p.meta.positioning || "—"} />
-            {p.meta.specs && <KV k="Specifications" v={Object.entries(p.meta.specs).filter(([, v]) => v !== "" && v != null).map(([k, v]) => `${k.replaceAll("_", " ")}: ${v === true ? "yes" : v === false ? "no" : v}`).join(" · ")} />}
-            {p.personalization?.length > 0 && <KV k="Personalization" v={`${p.personalization[0].question_text}${p.meta.personalization_suggested ? " (suggested because the idea is personalised; change it in Advanced view)" : ""}`} />}
-          </div>
-          {w.evidence?.length > 0 && <More label="Market evidence behind this product"><ul className="space-y-1 text-xs">{w.evidence.map((e: Any) => <li key={e.id}><span className="font-medium">{e.keyword}</span>: {e.metric.replaceAll("_", " ")} = {num(e.value)} {e.unit} <span className="text-muted-foreground">({e.source}, {e.nature})</span></li>)}</ul></More>}
-        </Panel>
       </div>
-      <div className="space-y-4">
-        <Panel title="Price and profit" actions={<Nature v="estimated" />}>
-          {pr?.error ? <p className="text-sm text-destructive">{pr.error}</p> : !c ? <p className="text-sm text-muted-foreground">No price yet. Production and shipping costs are needed first.</p> : (
+      <div className="space-y-5">
+        <Profit p={p} c={c} error={pr?.error} />
+        {c && <More label="Full price breakdown" open={false}>
             <div className="space-y-1.5 text-sm">
               <Row k="Selling price" v={m(p.price)} strong />
               {Number(p.shipping_price) > 0 && <Row k="Shipping charged to buyer" v={m(p.shipping_price)} />}
@@ -165,11 +221,57 @@ function Info({ w }: { w: Any }) {
               <p className="text-xs text-muted-foreground">{p.meta.price_basis}</p>
               {c.unverified_fees?.length > 0 && <p className="text-xs text-amber-700 dark:text-amber-300">Not confirmed by Etsy: {c.unverified_fees.join(", ")}</p>}
             </div>
-          )}
-        </Panel>
+        </More>}
         {p.business_model !== "digital" && <Supplier w={w} />}
       </div>
     </div>
+      <section aria-label="About this product" className="space-y-3">
+        <h2 className="font-display text-lg font-semibold">About this product</h2>
+        <div className="grid gap-3 sm:grid-cols-3">
+          {([["The idea", p.meta.concept], ["Who it is for", p.meta.audience], ["Why it stands out", p.meta.positioning]] as const).map(([k, v]) => (
+            <div key={k} className="rounded-2xl bg-card p-4 ring-1 ring-border/70"><p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{k}</p><p className="mt-1 text-sm text-pretty">{v || "—"}</p></div>))}
+        </div>
+        {(p.meta.specs || p.personalization?.length > 0 || w.evidence?.length > 0) && <More label="Specifications and market research" open={false}>
+          <div className="space-y-2 text-sm">
+            {p.meta.specs && <KV k="Specifications" v={Object.entries(p.meta.specs).filter(([, v]) => v !== "" && v != null).map(([k, v]) => `${k.replaceAll("_", " ")}: ${v === true ? "yes" : v === false ? "no" : v}`).join(" · ")} />}
+            {p.personalization?.length > 0 && <KV k="Personalization" v={`${p.personalization[0].question_text}${p.meta.personalization_suggested ? " (suggested because the idea is personalised; change it in Advanced view)" : ""}`} />}
+            {w.evidence?.length > 0 && <ul className="space-y-1 text-xs">{w.evidence.map((e: Any) => <li key={e.id}><span className="font-medium">{e.keyword}</span>: {e.metric.replaceAll("_", " ")} = {num(e.value)} {e.unit} <span className="text-muted-foreground">({e.source}, {e.nature})</span></li>)}</ul>}
+          </div>
+        </More>}
+      </section>
+    </div>
+  );
+}
+
+/** The selling price as one coloured bar: what goes to making it, to Etsy, to ads, and what you keep. */
+function Profit({ p, c, error }: { p: Any; c: Any; error?: string }) {
+  const m = (v: Any) => money(v, p.currency);
+  if (error) return <Panel title="Price and profit"><p className="text-sm text-destructive">{error}</p></Panel>;
+  if (!c) return <Panel title="Price and profit"><p className="text-sm text-muted-foreground">No price yet. Production and shipping costs are needed first.</p></Panel>;
+  const price = Number(p.price) + Number(p.shipping_price || 0) || 1;
+  const parts = [
+    { k: "Making and shipping", v: Number(c.production_cost) + Number(c.shipping_cost), cls: "bg-amber-500" },
+    { k: "Etsy fees", v: c.fees.reduce((s: number, x: Any) => s + Number(x.amount), 0), cls: "bg-sky-500" },
+    { k: "Ads", v: Number(c.advertising), cls: "bg-violet-500" },
+    { k: "You keep", v: Math.max(0, Number(c.contribution_profit)), cls: "bg-primary" },
+  ].filter((x) => x.v > 0);
+  const loss = Number(c.contribution_profit) <= 0;
+  return (
+    <section aria-label="Price and profit" className="relative overflow-hidden rounded-2xl bg-card p-5 ring-1 ring-border/70">
+      <div aria-hidden className="pointer-events-none absolute -top-16 -right-16 size-48 rounded-full bg-primary/10 blur-2xl" />
+      <div className="relative flex items-start justify-between gap-2">
+        <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">You earn per sale</p><Nature v="estimated" />
+      </div>
+      <p className={cn("relative mt-1 font-display text-4xl font-semibold tabular-nums", loss ? "text-destructive" : "text-primary")}>{m(c.contribution_profit)}</p>
+      <p className="relative text-sm text-muted-foreground">Sold at <span className="font-medium text-foreground">{m(p.price)}</span> · {pct(c.margin_percent)} margin</p>
+      <div className="relative mt-4 flex h-3 overflow-hidden rounded-full bg-muted" aria-hidden>
+        {parts.map((x) => <div key={x.k} className={cn("h-full first:rounded-l-full last:rounded-r-full", x.cls)} style={{ width: `${(x.v / price) * 100}%` }} />)}
+      </div>
+      <ul className="relative mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
+        {parts.map((x) => <li key={x.k} className="flex items-center gap-1.5"><span className={cn("size-2.5 shrink-0 rounded-full", x.cls)} /><span className="text-muted-foreground">{x.k}</span><span className="ml-auto font-medium tabular-nums">{m(x.v)}</span></li>)}
+      </ul>
+      {loss && <p className="relative mt-3 text-xs text-destructive">This price loses money. Raise it with Edit on the listing.</p>}
+    </section>
   );
 }
 
@@ -201,41 +303,60 @@ function Prompts({ w, go }: { w: Any; go: (t: string) => void }) {
   const { act } = useAct();
   const ps = w.prompts;
   const [dir, setDir] = useState(ps?.direction ?? "");
-  if (!ps) return <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Writing the image prompts…</p>;
+  if (!ps && w.phase === "preparing") return <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Writing the image prompts…</p>;
+  if (!ps) return (
+    <div className="space-y-2">
+      <p className="text-sm text-muted-foreground">This product has no picture prompts yet.</p>
+      <Go run={() => act(`/simple/products/${w.product.id}/prompts`, { body: { direction: "" } }, { ok: "Picture prompts made" })}><Wand2 /> Write the picture prompts</Go>
+    </div>
+  );
   const all = ps.prompts.map((x: Any, i: number) => `--- Image ${i + 1}: ${x.title} ---\n${x.prompt}`).join("\n\n");
   const b = ps.brief;
   return (
     <div className="space-y-4">
-      <section className="rounded-2xl border border-primary/40 bg-primary/5 p-5">
-        <h2 className="text-lg font-semibold">Make the pictures in ChatGPT</h2>
-        <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
-          <li>Copy the master prompt and paste it into ChatGPT.</li>
-          <li>Download each picture ChatGPT makes. Keep the suggested file names (01-artwork.png, 02-main.png…) so the app recognises them.</li>
-          <li>Reached ChatGPT’s picture limit? Stop any time and come back later: everything here is saved.</li>
-          <li>Drop all the pictures into <button className="font-medium text-primary underline" onClick={() => go("upload")}>Upload images & files</button>.</li>
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-primary/12 via-primary/5 to-transparent p-6 ring-1 ring-primary/25 md:p-8">
+        <div aria-hidden className="pointer-events-none absolute -top-20 -right-10 size-64 rounded-full bg-primary/15 blur-3xl" />
+        <p className="relative text-xs font-semibold tracking-wider text-primary uppercase">Free with ChatGPT</p>
+        <h2 className="relative mt-1 font-display text-2xl font-semibold md:text-3xl">Make your pictures in 3 easy steps</h2>
+        <p className="relative mt-1 max-w-2xl text-sm text-muted-foreground">Everything here is saved. If ChatGPT stops at its picture limit, come back later and carry on.</p>
+        <ol className="relative mt-6 grid gap-4 md:grid-cols-3">
+          {([
+            [ClipboardCopy, "Copy the prompt", "One prompt asks ChatGPT for all the pictures.", <CopyButton key="c" text={ps.master} label="Copy the prompt" variant="default" size="lg" />],
+            [MessageSquareText, "Paste it into ChatGPT", "Download each picture it makes. Keep its file name (01-artwork.png…) so the app knows which is which.", <a key="o" href={w.chatgpt_url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline", size: "lg" })}>Open ChatGPT <ExternalLink /></a>],
+            [Upload, "Upload the pictures", "Drop them all in at once. The app sorts and checks them.", <Button key="u" variant="outline" size="lg" onClick={() => go("upload")}>Upload pictures <ArrowRight /></Button>],
+          ] as const).map(([Icon, title, text, action], n) => (
+            <li key={title} className="flex flex-col gap-3 rounded-2xl bg-card/90 p-5 shadow-sm ring-1 ring-border/70 backdrop-blur">
+              <div className="flex items-center gap-3">
+                <span className="flex size-10 items-center justify-center rounded-full bg-primary font-display text-lg font-semibold text-primary-foreground">{n + 1}</span>
+                <Icon className="size-5 text-primary" aria-hidden />
+              </div>
+              <div className="flex-1"><p className="font-semibold">{title}</p><p className="mt-0.5 text-sm text-muted-foreground">{text}</p></div>
+              <div>{action}</div>
+            </li>
+          ))}
         </ol>
-        <div className="mt-4 flex flex-wrap gap-2">
-          <CopyButton text={ps.master} label="Copy master prompt" variant="default" size="lg" />
-          <a href={w.chatgpt_url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline", size: "lg" })}>Open ChatGPT <ExternalLink /></a>
-          <CopyButton text={all} label="Copy all prompts" size="lg" />
-          <Button variant="outline" size="lg" onClick={() => go("upload")}><Upload /> Upload generated images</Button>
-        </div>
       </section>
-      <Panel title="Pictures this product needs" sub="Production files are printed or delivered as they are. The others are for the listing or promotion.">
-        <ul className="grid gap-2 sm:grid-cols-2">{w.checklist.map((c: Any) => (
-          <li key={c.key} className="flex items-start gap-2 text-sm">{c.done ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-label="Done" /> : <Circle className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-label="Missing" />}
-            <span><span className="font-medium">{c.title}</span> {c.required ? <Tag tone="warn">Required</Tag> : <Tag>Recommended</Tag>} {c.production && <Tag tone="info">Production</Tag>}{c.generated && <Tag tone="good">Made by the app</Tag>}
-              <span className="block text-xs text-muted-foreground">{c.width ? `${c.width} × ${c.height} px${c.transparent ? ", transparent background" : ""}. ` : ""}{c.why}</span></span></li>))}</ul>
-      </Panel>
-      <Panel title="Individual prompts" sub={`Version ${ps.version} · ${ps.origin === "ai" ? "brief refined by AI" : "brief built from your product facts"}`}>
+      <section aria-label="Pictures this product needs" className="space-y-3">
+        <h2 className="font-display text-lg font-semibold">The pictures you will get</h2>
+        <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{w.checklist.map((c: Any) => (
+          <li key={c.key} className={cn("flex items-start gap-3 rounded-2xl p-4 ring-1 transition-colors", c.done ? "bg-emerald-600/6 ring-emerald-600/25" : "bg-card ring-border/70")}>
+            {c.done ? <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-emerald-600" aria-label="Done" /> : <Circle className="mt-0.5 size-5 shrink-0 text-muted-foreground/60" aria-label="Missing" />}
+            <span className="min-w-0 text-sm"><span className="font-medium">{c.title}</span>
+              <span className="mt-1 flex flex-wrap gap-1">{c.required ? <Tag tone="warn">Required</Tag> : <Tag>Nice to have</Tag>}{c.generated && <Tag tone="good">Made by the app</Tag>}</span>
+              <span className="mt-1 block text-xs text-muted-foreground">{c.why}</span></span></li>))}</ul>
+      </section>
+      <More label="See each prompt on its own" open={false}>
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs text-muted-foreground">Version {ps.version} · {ps.origin === "ai" ? "brief refined by AI" : "brief built from your product facts"}</p><CopyButton text={all} label="Copy all prompts" /></div>
         <div className="space-y-3">{ps.prompts.map((x: Any, i: number) => (
           <article key={x.key} className="rounded-xl border p-3">
             <div className="flex flex-wrap items-center gap-2"><p className="min-w-0 flex-1 text-sm font-medium">{i + 1}. {x.title} <span className="font-normal text-muted-foreground">· {x.size}</span> {x.production && <Tag tone="info">Production artwork</Tag>}{x.key === "social" && <Tag>Marketing only</Tag>}</p>
               <CopyButton text={x.prompt} label="Copy" /><Go size="sm" variant="ghost" run={() => act(`/simple/products/${w.product.id}/prompts/${x.key}/regenerate`, { method: "POST" }, { ok: "New wording saved as a new version" })}>Regenerate</Go></div>
             <pre className="mt-2 max-h-48 overflow-auto rounded-lg bg-muted p-2 text-xs whitespace-pre-wrap">{x.prompt}</pre>
           </article>))}</div>
-      </Panel>
-      <More label="Creative brief and creative direction">
+      </div>
+      </More>
+      <More label="Change the style of the pictures" open={false}>
         <div className="grid gap-4 lg:grid-cols-2">
           <div className="space-y-1.5 text-sm">{(["visual_concept", "audience", "art_direction", "composition", "palette", "typography", "mood", "positioning", "identity"] as const).map((k) => <KV key={k} k={k.replace("_", " ")} v={b[k]} />)}</div>
           <div className="space-y-2">
@@ -253,18 +374,20 @@ function Prompts({ w, go }: { w: Any; go: (t: string) => void }) {
 function Uploads({ w, go }: { w: Any; go: (t: string) => void }) {
   const { act } = useAct();
   const p = w.product;
-  const [rights, setRights] = useState(false), [ai, setAi] = useState(true), [busy, setBusy] = useState(false), [last, setLast] = useState<Any[]>([]), [over, setOver] = useState(false);
+  const [ai, setAi] = useState(true), [busy, setBusy] = useState(false), [last, setLast] = useState<Any[]>([]), [over, setOver] = useState(false);
   const send = async (files: FileList | File[]) => {
     const list = Array.from(files);
-    if (!list.length) return;
+    if (!list.length || busy) return;
     const fd = new FormData();
     list.forEach((f) => fd.append("files", f));
-    fd.append("rights", String(rights));
+    // Uploading is the confirmation: the drop zone states it in plain words right under the button.
+    fd.append("rights", "true");
     fd.append("ai_made", String(ai));
     setBusy(true);
     try { const r = await act(`/simple/products/${p.id}/upload`, { form: fd }); if (r) setLast(r.files); } finally { setBusy(false); }
   };
   const imgs = w.images.filter((i: Any) => i.kind !== "social"), social = w.images.filter((i: Any) => i.kind === "social");
+  const needed = w.checklist.filter((c: Any) => c.required && !c.done);
   const move = async (i: number, d: number) => {
     const ids = w.images.map((x: Any) => x.id);
     [ids[i], ids[i + d]] = [ids[i + d], ids[i]];
@@ -273,18 +396,26 @@ function Uploads({ w, go }: { w: Any; go: (t: string) => void }) {
   return (
     <div className="space-y-4">
       <section className="space-y-3">
-        <label onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); if (rights) send(e.dataTransfer.files); }}
-          className={cn("flex cursor-pointer flex-col items-center gap-2 rounded-2xl border-2 border-dashed p-8 text-center transition-colors", over ? "border-primary bg-primary/5" : "hover:border-foreground/30", !rights && "opacity-60")}>
-          {busy ? <Loader2 className="size-7 animate-spin text-primary" /> : <ImageUp className="size-7 text-primary" />}
-          <span className="font-medium">{busy ? "Checking your files…" : "Drop all your pictures and files here"}</span>
-          <span className="text-sm text-muted-foreground">PNG, JPG or WebP pictures{p.business_model === "digital" ? "; PDF, ZIP or XLSX files buyers download" : ""}. Several at once is fine.</span>
-          <input type="file" multiple disabled={!rights || busy} className="sr-only" aria-label="Choose files" accept={p.business_model === "digital" ? ".png,.jpg,.jpeg,.webp,.pdf,.zip,.xlsx" : ".png,.jpg,.jpeg,.webp"} onChange={(e) => { if (e.target.files) send(e.target.files); e.target.value = ""; }} />
-          <span className={buttonVariants({ variant: "outline", size: "sm" })}><Upload /> Choose files</span>
+        {needed.length > 0
+          ? <div className="space-y-2">
+              <p className="text-sm"><span className="font-medium">Still needed:</span> <span className="text-muted-foreground">{needed.map((c: Any) => c.title).join(", ")}</span></p>
+              <ul className="flex flex-wrap gap-2" aria-hidden>{w.checklist.filter((c: Any) => c.required).map((c: Any) => (
+                <li key={c.key} className={cn("flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ring-1", c.done ? "bg-emerald-600/10 text-emerald-700 ring-emerald-600/25 dark:text-emerald-300" : "bg-card text-muted-foreground ring-border")}>
+                  {c.done ? <Tick className="size-3.5" strokeWidth={3} /> : <Circle className="size-3" />}{c.title}</li>))}</ul>
+            </div>
+          : <div className="flex flex-wrap items-center gap-3 rounded-xl border border-emerald-600/30 bg-emerald-600/8 p-3 text-sm"><CheckCircle2 className="size-4 text-emerald-600" /><span className="min-w-0 flex-1">All the pictures needed are here. You can add more any time.</span><Button size="sm" onClick={() => go("publish")}>Next: listing preview</Button></div>}
+        <label onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); send(e.dataTransfer.files); }}
+          className={cn("group flex cursor-pointer flex-col items-center gap-2 rounded-3xl border-2 border-dashed bg-gradient-to-b from-primary/4 to-transparent p-10 text-center transition-all", over ? "scale-[1.01] border-primary bg-primary/8" : "border-primary/30 hover:border-primary/60 hover:from-primary/8")}>
+          <span className={cn("mb-1 flex size-16 items-center justify-center rounded-full bg-primary/12 transition-transform", !busy && "group-hover:-translate-y-0.5", over && "-translate-y-1")}>
+            {busy ? <Loader2 className="size-8 animate-spin text-primary" /> : <ImageUp className="size-8 text-primary" />}
+          </span>
+          <span className="font-display text-xl font-semibold">{busy ? "Uploading and checking your files…" : over ? "Let go to upload" : "Drop your pictures here"}</span>
+          <span className="text-sm text-muted-foreground">All at once is fine. The app works out which picture is which.</span>
+          <input type="file" multiple disabled={busy} className="sr-only" aria-label="Choose files" accept={p.business_model === "digital" ? ".png,.jpg,.jpeg,.webp,.pdf,.zip,.xlsx" : ".png,.jpg,.jpeg,.webp"} onChange={(e) => { if (e.target.files) send(e.target.files); e.target.value = ""; }} />
+          <span className={buttonVariants({ size: "lg" })}><Upload /> Choose pictures</span>
+          <span className="text-xs text-muted-foreground">By uploading, you confirm you made these files (for example with ChatGPT) or may use them commercially.</span>
         </label>
-        <div className="flex flex-wrap gap-x-6 gap-y-2">
-          <Check checked={rights} onChange={setRights}>I made these files (for example with ChatGPT) or may use them commercially</Check>
-          <Check checked={ai} onChange={setAi}>Made or edited with AI (adds Etsy’s required disclosure)</Check>
-        </div>
+        <Check checked={ai} onChange={setAi}>Made or edited with AI (adds Etsy’s required note to the listing)</Check>
       </section>
       {last.length > 0 && <Panel title="Last upload"><ul className="space-y-1 text-sm">{last.map((f: Any, i: number) => <li key={f.filename + i} className="flex flex-wrap items-center gap-2"><span className="font-medium">{f.filename}</span>
         <Tag tone={f.status === "applied" ? "good" : f.status === "pending" ? "warn" : "bad"}>{f.status === "applied" ? `Used as ${f.label}` : f.status === "pending" ? "Please confirm below" : f.status === "duplicate" ? "Already uploaded" : "Not accepted"}</Tag>
@@ -292,12 +423,7 @@ function Uploads({ w, go }: { w: Any; go: (t: string) => void }) {
       {w.pending.length > 0 && <Panel title="Please confirm what these are" sub="The app was not sure. Your answer is used straight away.">
         <ul className="space-y-3">{w.pending.map((a: Any) => <Pending key={a.asset_id} a={a} pid={p.id} digital={p.business_model === "digital"} />)}</ul>
       </Panel>}
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Panel title="Checklist" className="lg:order-2">
-          <ul className="space-y-1.5">{w.checklist.map((c: Any) => <li key={c.key} className="flex items-start gap-2 text-sm">{c.done ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-label="Done" /> : <Circle className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-label="Missing" />}<span className={c.done ? "text-muted-foreground" : ""}>{c.title}{c.required && !c.done && <span className="text-xs text-amber-700 dark:text-amber-300"> · required</span>}</span></li>)}</ul>
-          <Button className="mt-3 w-full" variant="outline" onClick={() => go("publish")}>Check and preview</Button>
-        </Panel>
-        <div className="space-y-4 lg:col-span-2">
+      <div className="space-y-4">
           {w.artwork && <Panel title="Production artwork" sub={`Version ${w.artwork.number}`}>
             <div className="flex flex-wrap gap-4"><Img id={w.artwork.asset_id} w={300} className="size-36" />
               <div className="min-w-0 flex-1 space-y-1 text-sm"><Tag tone={w.artwork.validation.status === "pass" ? "good" : w.artwork.validation.status === "warn" ? "warn" : "bad"}>{w.artwork.validation.status === "pass" ? "Print-ready" : w.artwork.validation.status === "warn" ? "Usable, with warnings" : "Not print-ready"}</Tag>
@@ -305,7 +431,7 @@ function Uploads({ w, go }: { w: Any; go: (t: string) => void }) {
                 {w.artwork.validation.checks?.filter((c: Any) => c.status !== "pass").map((c: Any) => <p key={c.name} className="text-xs text-muted-foreground">{c.name}: {c.message}</p>)}</div></div>
           </Panel>}
           <Panel title="Listing pictures" sub="The first one is the main image buyers see in search.">
-            {imgs.length === 0 ? <p className="text-sm text-muted-foreground">No pictures yet.</p> : <ul className="grid gap-3 sm:grid-cols-2">{imgs.map((i: Any) => {
+            {imgs.length === 0 ? <p className="text-sm text-muted-foreground">No pictures yet.</p> : <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{imgs.map((i: Any) => {
               const n = w.images.indexOf(i);
               return <li key={i.id} className="flex gap-3 rounded-xl border p-2">
                 <Img id={i.asset_id} w={240} className="size-24 shrink-0" alt={i.alt_text} />
@@ -331,7 +457,6 @@ function Uploads({ w, go }: { w: Any; go: (t: string) => void }) {
             {w.artwork && <Go className="mt-3" size="sm" variant="outline" run={() => act(`/simple/products/${p.id}/fix`, { body: { action: "make_files" } }, { ok: "Files made from your artwork" })}>Make files from the artwork</Go>}
           </Panel>}
           {social.length > 0 && <More label={`Social media pictures (${social.length}) · not sent to Etsy`}><div className="flex flex-wrap gap-2">{social.map((i: Any) => <Img key={i.id} id={i.asset_id} w={200} className="size-24" />)}</div></More>}
-        </div>
       </div>
     </div>
   );
@@ -360,39 +485,43 @@ function Publish({ w, fix }: { w: Any; fix: (f: Any) => void }) {
   if (done) {
     const url = w.publish?.result?.etsy_url ?? p.meta.etsy_url;
     return (
-      <section className="flex flex-wrap items-center gap-4 rounded-2xl border border-emerald-600/30 bg-emerald-600/8 p-6">
-        <PartyPopper className="size-8 text-emerald-700 dark:text-emerald-300" />
+      <section className="flex flex-wrap items-center gap-4 rounded-3xl bg-gradient-to-br from-emerald-600/15 via-emerald-600/5 to-transparent p-8 ring-1 ring-emerald-600/30 animate-in fade-in-0 zoom-in-95">
+        <span className="flex size-14 items-center justify-center rounded-full bg-emerald-600/15"><PartyPopper className="size-7 text-emerald-700 dark:text-emerald-300" /></span>
         <div className="min-w-0 flex-1"><p className="text-lg font-semibold">Published</p><p className="text-sm text-muted-foreground">{url ? "Your listing is live on Etsy." : "Practice mode: published on the local stand-in, nothing was sent to Etsy."}</p></div>
         {url && <a href={url} target="_blank" rel="noreferrer" className={buttonVariants({ size: "lg" })}>View on Etsy <ExternalLink /></a>}
         <Link href="/opportunities" className={buttonVariants({ variant: "outline", size: "lg" })}>Create another</Link>
       </section>
     );
   }
+  const todo = (r.items ?? []).filter((i: Any) => i.status === "blocked" || i.status === "action");
+  const first = todo[0];
   return (
-    <div className="grid gap-8 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
-      <div className="min-w-0"><Preview w={w} /></div>
-      <aside className="space-y-3 lg:sticky lg:top-20 lg:self-start" aria-label="Only you see these">
-        <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Only you see these</p>
-        <div className="flex items-center gap-2"><h2 className="font-display text-xl font-semibold">Checks</h2><Tag tone={READY_TONE[r.status]}>{r.label}</Tag></div>
-        {(() => {
-          const first = (r.items ?? []).find((i: Any) => i.status === "blocked" || i.status === "action");
-          return first ? (
-            <div className={cn("rounded-2xl p-4", first.status === "blocked" ? "bg-red-600/10" : "bg-amber-500/12")}>
-              <p className="text-xs font-semibold tracking-wider uppercase">Fix this first</p>
-              <p className="mt-1 font-medium">{first.label}</p>
-              <p className="text-sm text-muted-foreground">{first.message}</p>
-              {first.fix && <Button size="sm" className="mt-2" onClick={() => fix(first.fix)}>{first.fix.label}</Button>}
-            </div>
-          ) : null;
-        })()}
+    <div className="mx-auto max-w-3xl space-y-5">
+      {/* 1. Is it ready? One thing to fix at a time; the full list stays folded away. */}
+      {first ? (
+        <section aria-label="Before you can publish" className={cn("rounded-2xl p-4", first.status === "blocked" ? "bg-red-600/10" : "bg-amber-500/12")}>
+          <div className="flex flex-wrap items-center gap-2"><p className="text-xs font-semibold tracking-wider uppercase">Before you can publish</p><Tag tone={READY_TONE[r.status]}>{r.label}</Tag>
+            {todo.length > 1 && <span className="text-xs text-muted-foreground">{todo.length - 1} more after this</span>}</div>
+          <p className="mt-1 font-medium">{first.label}</p>
+          <p className="text-sm text-muted-foreground">{first.message}</p>
+          {first.fix && <Button size="sm" className="mt-2" onClick={() => fix(first.fix)}>{first.fix.label}</Button>}
+        </section>
+      ) : (
+        <section aria-label="Ready" className="flex items-center gap-3 rounded-2xl border border-emerald-600/30 bg-emerald-600/8 p-4">
+          <CheckCircle2 className="size-5 shrink-0 text-emerald-600" />
+          <div className="min-w-0 flex-1"><p className="font-medium">{r.label}</p><p className="text-sm text-muted-foreground">Look over the listing below, then publish at the bottom.</p></div>
+        </section>
+      )}
+      <More label="See all checks" open={false}>
         <Readiness r={r} onFix={fix} />
-        <p className="text-xs text-muted-foreground">Checked again automatically after every change. Automated screening only, not legal advice.</p>
-      </aside>
+        <p className="mt-2 text-xs text-muted-foreground">Checked again automatically after every change. Automated screening only, not legal advice.</p>
+      </More>
+      <Preview w={w} ready={!first} />
     </div>
   );
 }
 
-function Preview({ w }: { w: Any }) {
+function Preview({ w, ready }: { w: Any; ready: boolean }) {
   const { act, ask } = useAct();
   const p = w.product;
   const q = useApi(`/simple/products/${p.id}/preview?v=${encodeURIComponent(w.product.updated_at)}-${w.images.length}-${w.listing?.updated_at ?? ""}`);
@@ -418,7 +547,7 @@ function Preview({ w }: { w: Any }) {
       return (
         <div className="space-y-4">
           <section aria-label="What buyers will see" className="overflow-hidden rounded-3xl bg-card ring-1 ring-border/70">
-            <p className="px-5 pt-4 text-xs font-semibold tracking-wider text-muted-foreground uppercase">What buyers will see on Etsy</p>
+            <p className="px-5 pt-4 text-xs font-semibold tracking-wider text-muted-foreground uppercase">How it will look on Etsy</p>
             <div className="grid gap-5 p-5 md:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
               <div>
                 <Artwork id={img?.asset_id} type={p.product_type} label={img ? undefined : "No listing picture yet"} alt={img?.alt ?? ""} size="lg" />
@@ -432,24 +561,38 @@ function Preview({ w }: { w: Any }) {
                 {d.files.length > 0 && <p className="text-xs">Buyers download: {d.files.map((f: Any) => f.name).join(", ")}</p>}
               </div>
             </div>
-            <div className="border-t p-4"><More label="Full description, tags and disclosures">
+            <div className="border-t p-4"><More label="Description and tags" open={false}>
               <p className="text-sm whitespace-pre-wrap">{d.description}</p>
               <div className="mt-2 flex flex-wrap gap-1.5">{d.tags.map((t: string) => <Tag key={t}>{t}</Tag>)}</div>
-            </More>
               {d.production_partner?.name && <p className="mt-2 text-xs"><span className="font-medium">Production partner:</span> {d.production_partner.name}</p>}
-              {d.ai_disclosure && <p className="mt-1 text-xs"><span className="font-medium">AI disclosure:</span> {d.ai_disclosure}</p>}</div>
+              {d.ai_disclosure && <p className="mt-1 text-xs"><span className="font-medium">AI disclosure:</span> {d.ai_disclosure}</p>}
+            </More></div>
           </section>
-          <p className="pt-2 text-xs font-semibold tracking-wider text-muted-foreground uppercase">Only you see the money and the confirmation</p>
-          <Panel title="Money" actions={<Nature v="estimated" />}>
-            {d.money ? <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4"><KV k="Price" v={m(d.price)} /><KV k="Profit per sale" v={m(d.money.contribution_profit)} /><KV k="Margin" v={pct(d.money.margin_percent)} /><KV k="Etsy fees per sale" v={m(d.money.fees_total)} /></div> : <p className="text-sm text-muted-foreground">Profit cannot be worked out yet.</p>}
-            {d.publication_cost && <div className="mt-3 rounded-lg border p-3 text-sm"><div className="flex justify-between font-medium"><span>Cost of publishing now</span><span className="tabular-nums">{d.publication_cost.amount != null ? m(d.publication_cost.amount) : "unknown"}</span></div>
-              <p className="text-xs text-muted-foreground">{d.publication_cost.note}{d.free_mode ? " This app itself charges nothing (Free Mode)." : ""}</p></div>}
-            {d.commitments.length > 0 && <div className="mt-3 text-sm"><p className="font-medium">When you publish</p><ul className="list-disc pl-5 text-muted-foreground">{d.commitments.map((c: string) => <li key={c}>{c}</li>)}</ul></div>}
-            {d.after_sale?.length > 0 && <More label="Charges after each sale"><ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">{d.after_sale.map((c: string) => <li key={c}>{c}</li>)}</ul></More>}
-          </Panel>
-          <Panel title="Your confirmation">
-            <div className="space-y-3">
-              <Field label="What did you decide or change yourself?" hint={`At least ${d.min_contribution} characters, in your own words. Etsy does not allow fully automated listings, so the app never writes this for you.`}>
+          {/* 3. Money in one sentence; the breakdown is folded away. */}
+          <section aria-label="Money" className="rounded-2xl border p-4 text-sm">
+            <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Only you see this</p>
+            {d.money ? <p className="mt-1 text-base">You earn about <span className="font-semibold tabular-nums">{m(d.money.contribution_profit)}</span> per sale <span className="text-muted-foreground">({pct(d.money.margin_percent)} of the price, after Etsy fees and costs)</span>.</p>
+              : <p className="mt-1 text-muted-foreground">Profit cannot be worked out yet.</p>}
+            {d.publication_cost && <p className="mt-1">Publishing now costs <span className="font-medium tabular-nums">{d.publication_cost.amount != null ? m(d.publication_cost.amount) : "an unknown amount"}</span>.{d.free_mode ? " This app itself charges nothing." : ""}</p>}
+            <More className="mt-3" label="Money details" open={false}>
+              <div className="space-y-2">
+                <div className="flex items-center gap-2"><Nature v="estimated" /></div>
+                {d.money && <div className="grid grid-cols-2 gap-3 sm:grid-cols-4"><KV k="Price" v={m(d.price)} /><KV k="Profit per sale" v={m(d.money.contribution_profit)} /><KV k="Margin" v={pct(d.money.margin_percent)} /><KV k="Etsy fees per sale" v={m(d.money.fees_total)} /></div>}
+                {d.publication_cost?.note && <p className="text-xs text-muted-foreground">{d.publication_cost.note}</p>}
+                {d.commitments.length > 0 && <div><p className="font-medium">When you publish</p><ul className="list-disc pl-5 text-muted-foreground">{d.commitments.map((c: string) => <li key={c}>{c}</li>)}</ul></div>}
+                {d.after_sale?.length > 0 && <div><p className="font-medium">Charges after each sale</p><ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">{d.after_sale.map((c: string) => <li key={c}>{c}</li>)}</ul></div>}
+              </div>
+            </More>
+          </section>
+          {/* 4. Publish. */}
+          <section aria-label="Publish" className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-primary/12 via-primary/4 to-transparent p-6 ring-1 ring-primary/25">
+            <div aria-hidden className="pointer-events-none absolute -right-12 -bottom-16 size-56 rounded-full bg-primary/12 blur-3xl" />
+            <div className="relative mb-4 flex items-center gap-3">
+              <span className="flex size-11 items-center justify-center rounded-full bg-primary text-primary-foreground"><Rocket className="size-5" /></span>
+              <div><h2 className="font-display text-xl font-semibold">Last step: publish</h2><p className="text-sm text-muted-foreground">{d.environment === "live" ? "Your listing goes live on Etsy." : "Practice mode: nothing is sent to Etsy."}</p></div>
+            </div>
+            <div className="relative space-y-3">
+              <Field label="What did you decide or change yourself?" hint={`A sentence or two in your own words (at least ${d.min_contribution} characters). Etsy needs this, so the app never writes it for you.`}>
                 <Textarea rows={3} value={text} onChange={(e) => setContribution(e.target.value)} placeholder="For example: I chose the idea, directed the style and colours in ChatGPT, picked the best of six versions and adjusted the wording." />
               </Field>
               {d.warnings.length > 0 && <div className="rounded-lg border border-amber-600/30 bg-amber-500/5 p-3 text-sm"><p className="font-medium">Please read</p><ul className="mt-1 list-disc pl-5">{d.warnings.map((x: Any) => <li key={x.code + x.message}>{x.message}</li>)}</ul>
@@ -459,9 +602,10 @@ function Preview({ w }: { w: Any }) {
                 if (!ok) return;
                 await act(`/simple/products/${p.id}/publish`, { body: { hash: d.hash, contribution: text, acknowledge: ack } }, { ok: "Publishing started" });
               }}><Rocket /> Publish to Etsy</Go>
-              {d.readiness.status !== "ready" && <p className="text-center text-xs text-muted-foreground">Available when every check on the left is done.</p>}
+              {!ready ? <p className="text-center text-xs text-muted-foreground">Available once the point at the top is fixed.</p>
+                : text.trim().length < d.min_contribution ? <p className="text-center text-xs text-muted-foreground">Write a sentence or two above to publish.</p> : null}
             </div>
-          </Panel>
+          </section>
         </div>
       );
     }}</Async>

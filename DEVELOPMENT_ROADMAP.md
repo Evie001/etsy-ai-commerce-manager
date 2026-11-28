@@ -2,17 +2,18 @@
 
 Status values: **Done** (implemented and covered by passing tests), **Partial**, **Not started**, **Blocked** (needs credentials, money or
 an owner decision). The additional development budget is **$0**; the $100 is reserved for commercial use after explicit activation.
-Updated 2026-11-26.
+Updated 2026-11-27.
 
 | Phase | Version | Status |
 |---|---|---|
 | A. Financial integrity and development lock | V2.1 | **Done** |
 | B. Integration readiness | V2.2 | Implemented; full verification run pending (live verification needs the owner's free Etsy key and shop consent) |
-| C. Market intelligence (Research Inbox, source reliability, research planning) | V3.0 | In progress, paused for first-test setup: tables (migration 0006) and evidence grading (`services/evidence.py`) exist; inbox service, research planning and screens not written |
+| B+. First real shop data workflow (manual path, traffic periods, statement preview, traceable profit) | V3.0 | **Done** (practice and fixtures; a real statement is the owner's step) |
+| C. Market intelligence (Research Inbox, source reliability, research planning) | V3.0 | **Partial**: Research Inbox, evidence kinds, idea comparison and the evidence-quality gate are done; research planning and OCR are not started |
 | D. Opportunity intelligence (adversarial evaluation, versioned scoring, feasibility) | V3.1 | Not started |
 | E. Digital product production (specifications, spreadsheet engine, QA, package export) | V3.2 | Not started |
 | F. Execution readiness (manual export fallback, simulated order lifecycle) | V3.3 | Not started |
-| G. Marketing and learning (diagnosis, experiment statistics, historical intelligence) | V4.0 | Not started |
+| G. Marketing and learning (diagnosis, experiment statistics, historical intelligence) | V4.0 | **Partial**: weekly review with diagnosis, prefilled experiments, before/during comparison with limitations and keep/revise/stop/inconclusive are done; statistics and historical intelligence are not started |
 | H. Commercial readiness verification | V4.1 | Not started |
 
 ## Phase A — V2.1 Financial integrity and development lock (Done)
@@ -40,9 +41,24 @@ Updated 2026-11-26.
 | B5 | Guided configuration, diagnostics and manual fallbacks | P2 | Implemented | Settings > Integrations: implementation vs live verification, setup steps, fallbacks, first-test needs |
 | B6 | Startup restarts an app older than the code | P1 | Implemented | `scripts/dev.ps1` compares `/api/health` `started_at` with source files |
 
-## Phases C–H (Not started)
+## V3.0 first shop session (2026-11-27)
+
+| # | Task | Status | Implementation | Tests |
+|---|---|---|---|---|
+| S1 | One entry point and setup steps | Done | Home: workflow strip and My shop data card; `/shop`; `services/shopdata.py` derives the steps | `test_shopdata::test_empty_workspace_shows_the_first_step`, browser `zzzzz-journey` |
+| S2 | Manual path without an API key | Done | Manual shop, listing by Etsy address, cost per sale, live-since date, link an app product to its listing | `test_first_session_without_an_api_key_reaches_a_traced_profit` |
+| S3 | Traffic periods | Done | `traffic_periods` (migration 0007), views kept apart from visits, overlaps not added, counters as differences, compatible conversion only | `test_traffic_periods_never_inflate_totals`, `test_conversion_only_when_figures_are_compatible`, `test_counters_and_bad_figures` |
+| S4 | Statement preview, choices, idempotent commit | Done | `statements.preview/commit`, statement-derived orders, fees attributed to order or listing, shop-level rows, trace to line | `test_ambiguous_rows_wait_for_the_owner_and_errors_say_what_to_fix`, `test_overlapping_statement_books_only_new_rows` |
+| S5 | Expected vs actual profit, certainty | Done | `shopdata.profit`: per listing, shop-level, cash movements, reconciliation status with reasons | `test_missing_cost_is_reported_before_the_result_is_called_reconciled` |
+| C1 | Research Inbox | Done | `services/inbox.py`: paste, CSV/XLSX, mapping, correction, duplicates, retention, median of asking prices | `test_research_inbox.py` |
+| C2 | Ideas for a buyer, comparison, evidence gate | Done | `services/ideas.py`, `/opportunities/compare`, decision snapshot | `test_measured_etsy_evidence_qualifies_and_the_decision_can_be_reopened`, `test_expired_evidence_blocks_approval` |
+| G1 | Weekly review | Done | `services/review.py`, Results › Weekly review, Home › This week | `test_weekly_review.py` |
+| G2 | Experiments from a recommendation | Done | prefilled form, start-now baseline, limitations, verdicts with reason, history | `test_experiment_from_a_recommendation_to_a_decision` |
+| H1 | Readiness evidence kinds | Done | `evidence_kind` per item, digital-only N/A, practice runs, smallest real check | `test_launch_readiness.py` |
+
+## Phases C–H (remaining)
 
 Planned tasks are listed in the V3 master plan sections 9–33 and 45–47. Dependencies: C before D (evidence before evaluation), E needs
 D's approved opportunities and specifications, F needs E's packages, G needs F's simulated lifecycle, H needs all.
-Next task: **C1 Research Inbox** (CSV/XLSX/keyword list/manual observation import with preview, correction, duplicate detection and full
-provenance; OCR for screenshots only if a free local engine is available, otherwise manual verification).
+Next: the owner's first real statement in the real workspace (see BUSINESS_READINESS.md), then C3 research planning and D
+(adversarial evaluation). Deferred on purpose: new AI providers, paid acquisition, new integrations and broad redesigns.

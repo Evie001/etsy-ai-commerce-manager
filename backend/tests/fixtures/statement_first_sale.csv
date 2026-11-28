@@ -1,0 +1,8 @@
+Date,Type,Title,Info,Currency,Amount,"Fees & Taxes",Net,"Tax Details"
+"November 25, 2026",Deposit,"USD 6.13 sent to your bank account",,USD,--,--,--,--
+"November 22, 2026",Fee,"Regulatory operating fee",,USD,--,-$0.09,-$0.09,--
+"November 21, 2026",Fee,"Listing fee",Listing #1601234567,USD,--,-$0.20,-$0.20,--
+"November 21, 2026",Fee,"Processing fee",Order #3501234501,USD,--,-$0.86,-$0.86,--
+"November 21, 2026",Fee,"Transaction fee: Teacher lesson planner",Listing #1601234567,USD,--,-$0.52,-$0.52,--
+"November 21, 2026",Sale,"Payment for Order #3501234501",Order #3501234501,USD,$8.00,--,$8.00,--
+"November 20, 2026",Fee,"Listing fee",Listing #1601234567,USD,--,-$0.20,-$0.20,--

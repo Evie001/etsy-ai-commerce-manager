@@ -11,6 +11,7 @@ import { Progress } from "@/components/simple";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Artwork } from "@/components/artwork";
+import { DecisionSnapshot, IdeaEvidence } from "@/components/evidence";
 import { DECISION_LABEL, NatureTag, Provenance, SectionStatus, Signed, Stage } from "@/components/v2";
 import { Any, money, pct, when } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -32,7 +33,8 @@ function Board() {
   const q = useApi("/intel/opportunities", (d: Any) => (d?.workflow?.running ? 2500 : 0));
   const running = !!q.data?.workflow?.running;
   return (
-    <Page title="Ideas" sub="Product ideas backed by evidence and checked against your spending limits. Open one to see why it might work, why it might not, and what it would cost.">
+    <Page title="Ideas" sub="Product ideas backed by evidence and checked against your spending limits. Open one to see why it might work, why it might not, and what it would cost."
+      actions={<Link href="/research/inbox" className={buttonVariants({ variant: "outline" })}>Research Inbox: compare ideas for a buyer</Link>}>
       <section className="flex flex-wrap items-center gap-4 rounded-2xl border border-primary/40 bg-primary/5 p-5">
         <div className="min-w-0 flex-1 basis-64">
           <h2 className="text-lg font-semibold">Find an idea</h2>
@@ -148,6 +150,8 @@ function DetailBody({ o }: { o: Any }) {
         ) : <p className="mt-2 text-sm">Decided {o.decided_at ? when(o.decided_at) : ""}{o.decided_by ? ` by ${o.decided_by}` : ""}.</p>}
       </section>
 
+      <IdeaEvidence id={o.id} editable={!closed} />
+
       <div className="grid gap-4 lg:grid-cols-3">
         <Panel title="Economics per sale" className="lg:col-span-1" sub={`In ${cur}`}>
           <dl className="space-y-2 text-sm">
@@ -192,7 +196,7 @@ function DetailBody({ o }: { o: Any }) {
 
       {o.history.length > 0 && (
         <Panel title="Decision history" flush>
-          <ul className="divide-y text-sm">{o.history.map((h: Any) => <li key={h.id} className="px-4 py-2"><Tag>{h.decision.replace(/_/g, " ")}</Tag> <span className="text-xs text-muted-foreground">{when(h.at)} · {h.actor}</span>{h.reason && <p className="mt-1">{h.reason}</p>}</li>)}</ul>
+          <ul className="divide-y text-sm">{o.history.map((h: Any) => <li key={h.id} className="px-4 py-2"><Tag>{h.decision.replace(/_/g, " ")}</Tag> <span className="text-xs text-muted-foreground">{when(h.at)} · {h.actor}</span>{h.reason && <p className="mt-1">{h.reason}</p>}<DecisionSnapshot r={h.evidence?.review} /></li>)}</ul>
         </Panel>
       )}
       <p className="flex items-start gap-2 text-xs text-muted-foreground"><Info className="mt-0.5 size-3.5 shrink-0" />Demand figures, confidence and prices are never invented. Missing information is shown as unknown.</p>

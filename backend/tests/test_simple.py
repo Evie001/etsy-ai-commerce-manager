@@ -69,7 +69,7 @@ def pick(client, model="pod"):
 
 def prepared(client, model="pod"):
     c = pick(client, model)
-    r = ok(client.post(f"/api/simple/ideas/{c['id']}/create"))
+    r = ok(client.post(f"/api/simple/ideas/{c['id']}/create", json={"acknowledge_weak": True}))
     assert r["workflow"]["status"] in ("succeeded", "partial"), r["workflow"]
     return r["product_id"]
 
@@ -150,11 +150,22 @@ def test_prompt_versions_are_kept(practice, db):
     assert [h["version"] for h in hist] == [3, 2, 1] and sum(h["active"] for h in hist) == 1
 
 
+def test_product_made_elsewhere_gets_prompts_when_opened(practice, db):
+    from .test_guide import quick
+    pid = quick(practice)["id"]  # the product creator never runs the prepare step
+    assert not db.scalar(select(PromptSet.id).where(PromptSet.product_id == pid))
+    w = ok(practice.get(f"/api/simple/products/{pid}"))
+    assert w["prompts"] and w["prompts"]["master"] and w["prompts"]["prompts"]
+    assert w["prompts"]["origin"] == "rules" and w["prompt_versions"] == 1
+    ok(practice.get(f"/api/simple/products/{pid}"))  # opening again keeps the same version
+    assert db.scalar(select(func.count()).select_from(PromptSet).where(PromptSet.product_id == pid)) == 1
+
+
 def test_marketing_failure_does_not_block(practice, db, monkeypatch):
     from app.services import engagement
     monkeypatch.setattr(engagement, "generate_content", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
     c = pick(practice)
-    r = ok(practice.post(f"/api/simple/ideas/{c['id']}/create"))
+    r = ok(practice.post(f"/api/simple/ideas/{c['id']}/create", json={"acknowledge_weak": True}))
     assert r["workflow"]["status"] == "partial"
     st = {s["key"]: s["status"] for s in r["workflow"]["steps"]}
     assert st["marketing"] == "failed" and st["prompts"] == "done" and st["check"] == "done"
@@ -354,7 +365,7 @@ def test_restart_continues_an_interrupted_flow(practice, db, monkeypatch):
     c = pick(practice)
     monkeypatch.setattr(jobs, "run_sync", False)
     monkeypatch.setattr(jobs._pool, "submit", lambda *a: None)  # the process "dies" before the job runs
-    r = ok(practice.post(f"/api/simple/ideas/{c['id']}/create"))
+    r = ok(practice.post(f"/api/simple/ideas/{c['id']}/create", json={"acknowledge_weak": True}))
     wid = r["workflow"]["id"]
     db.expire_all()
     j = db.scalar(select(Job).where(Job.kind == "workflow.run"))

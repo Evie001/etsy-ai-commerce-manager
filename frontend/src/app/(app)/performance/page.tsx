@@ -2,24 +2,28 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { FlaskConical, Info, Plus } from "lucide-react";
+import { CircleAlert, FlaskConical, Info, Plus } from "lucide-react";
 import { useAct } from "@/components/act";
-import { Async, Empty, Field, Go, Page, Panel, Pick, Tag, useApi, useTab } from "@/components/kit";
-import { Button } from "@/components/ui/button";
+import { Async, Empty, Field, Go, Page, Panel, Pick, Tag, type Tone, useApi, useTab } from "@/components/kit";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { SectionStatus, Signed, Stage } from "@/components/v2";
-import { Any, day, num, pct, when } from "@/lib/api";
+import { Any, day, money, num, pct, when } from "@/lib/api";
+import { cn } from "@/lib/utils";
 
-const REC_TONE: Record<string, "good" | "warn" | "bad" | "info" | "mute"> = { expand: "good", maintain: "good", improve: "warn", reprice: "warn", pause: "bad", discontinue: "bad", collect_more: "mute" };
-const VERDICTS: [string, string][] = [["collect_more", "Collect more evidence"], ["improve", "Improve"], ["maintain", "Maintain"], ["reprice", "Reprice"], ["expand", "Expand"], ["pause", "Pause"], ["discontinue", "Discontinue"]];
+const REC_TONE: Record<string, Tone> = { expand: "good", maintain: "good", improve: "warn", reprice: "warn", pause: "bad", discontinue: "bad", collect_more: "mute" };
+const DIAG_TONE: Record<string, Tone> = { loss: "bad", margin: "warn", no_orders: "warn", visibility: "warn", no_data: "mute", too_little: "mute", healthy: "good" };
+const VERDICTS: [string, string][] = [["keep", "Keep the change"], ["revise", "Revise and test again"], ["stop", "Stop: undo the change"], ["inconclusive", "Inconclusive"]];
 
 export default function Performance() {
-  const [tab, setTab] = useTab("products");
+  const [tab, setTab] = useTab("review");
   const q = useApi("/performance");
+  const [draft, setDraft] = useState<Any>(null);
+  const plan = (t: Any) => { setDraft(t); setTab("experiments"); };
   return (
-    <Page title="Results" sub="What is selling, what to change or stop, and what each experiment taught you. No strong conclusion is drawn from too little data.">
+    <Page title="Results" sub="Your weekly review: which listing needs attention, what the figures say, and one thing to do next. No strong conclusion is drawn from too little data, and nothing here changes a listing or spends money.">
       <Async q={q} rows={4}>{(d) => (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -29,9 +33,10 @@ export default function Performance() {
             <Box label="Need more evidence" v={num(d.summary.need_evidence)} note={`Rule: ${d.thresholds.visits} visits and ${d.thresholds.days} days`} />
           </div>
           <Tabs value={tab} onValueChange={(v) => setTab(String(v))}>
-            <div className="overflow-x-auto"><TabsList><TabsTrigger value="products">Products</TabsTrigger><TabsTrigger value="experiments">Experiments</TabsTrigger><TabsTrigger value="decisions">Decision history</TabsTrigger></TabsList></div>
+            <div className="overflow-x-auto"><TabsList><TabsTrigger value="review">Weekly review</TabsTrigger><TabsTrigger value="products">Products</TabsTrigger><TabsTrigger value="experiments">Experiments</TabsTrigger><TabsTrigger value="decisions">Decision history</TabsTrigger></TabsList></div>
+            <TabsContent value="review" className="mt-4"><Weekly plan={plan} /></TabsContent>
             <TabsContent value="products" className="mt-4"><Products rows={d.products} cur={d.currency} /></TabsContent>
-            <TabsContent value="experiments" className="mt-4"><Experiments rows={d.experiments} products={d.products} /></TabsContent>
+            <TabsContent value="experiments" className="mt-4"><Experiments rows={d.experiments} products={d.products} draft={draft} clear={() => setDraft(null)} /></TabsContent>
             <TabsContent value="decisions" className="mt-4"><Decisions rows={d.decisions} /></TabsContent>
           </Tabs>
           <ul className="space-y-1 text-xs text-muted-foreground">{d.notes.map((n: string) => <li key={n} className="flex gap-1.5"><Info className="mt-0.5 size-3 shrink-0" />{n}</li>)}</ul>
@@ -46,9 +51,84 @@ function Box({ label, v, note }: { label: string; v: string; note?: string }) {
   return <div className="rounded-xl border bg-card p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="text-lg font-semibold tabular-nums">{v}</p>{note && <p className="text-xs text-muted-foreground">{note}</p>}</div>;
 }
 
+// ---- weekly review ---------------------------------------------------------------------------------------------------------
+function Weekly({ plan }: { plan: (t: Any) => void }) {
+  const q = useApi("/review/weekly");
+  return (
+    <Async q={q} rows={3}>{(r) => (
+      <div className="space-y-4">
+        <p className="text-sm text-muted-foreground">Week of {day(r.period.from)} – {day(r.period.to)}, compared with {day(r.prior_period.from)} – {day(r.prior_period.to)}. Books: <Tag tone={r.books.status === "reconciled" ? "good" : "warn"}>{r.books.label}</Tag></p>
+        {r.alerts.map((a: Any, i: number) => <Link key={i} href={a.href} role="alert" className="flex items-start gap-2 rounded-xl bg-red-600/10 px-4 py-3 text-sm text-red-900 hover:bg-red-600/15 dark:text-red-100"><CircleAlert className="mt-0.5 size-4 shrink-0 text-red-600" />{a.text}</Link>)}
+        {r.lead ? <Lead x={r.lead} cur={r.currency} plan={plan} /> : r.items.length ? <p className="rounded-xl bg-emerald-600/5 p-4 text-sm">No listing needs attention this week. Keep entering your figures.</p>
+          : <Empty title="No live listing yet" action={<Link href="/shop" className={buttonVariants()}>Open My shop data</Link>}>Add your listing and its Shop Manager figures first.</Empty>}
+        {r.items.filter((x: Any) => x !== r.lead && x.product.id !== r.lead?.product.id).map((x: Any) => <Row key={x.product.id} x={x} cur={r.currency} plan={plan} />)}
+        <ul className="space-y-1 text-xs text-muted-foreground">{r.notes.map((n: string) => <li key={n} className="flex gap-1.5"><Info className="mt-0.5 size-3 shrink-0" />{n}</li>)}</ul>
+      </div>
+    )}</Async>
+  );
+}
+
+function Action({ a, plan }: { a: Any; plan: (t: Any) => void }) {
+  if (a.kind === "experiment") return <Button onClick={() => plan(a.template)}><FlaskConical /> {a.label}</Button>;
+  if (a.href) return <Link href={a.href} className={buttonVariants({ variant: a.kind === "fix" ? "default" : "outline" })}>{a.label}</Link>;
+  return <span className="text-sm font-medium">{a.label}</span>;
+}
+
+function Lead({ x, cur, plan }: { x: Any; cur: string; plan: (t: Any) => void }) {
+  const g = x.diagnosis;
+  return (
+    <section aria-label="Needs attention first" className={cn("rounded-2xl p-5 ring-1", g.urgent ? "bg-red-600/5 ring-red-600/30" : "bg-amber-500/8 ring-amber-600/30")}>
+      <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Needs attention first</p>
+      <h2 className="mt-1 text-xl font-semibold"><Link href={`/products/${x.product.id}`} className="hover:text-primary">{x.product.name}</Link>: {g.title}</h2>
+      <p className="mt-1 text-[15px]">{g.observation}</p>
+      {g.hypotheses.length > 0 && <><p className="mt-2 text-xs font-medium text-muted-foreground">Possible causes (to test, not facts)</p><ul className="list-disc pl-5 text-sm">{g.hypotheses.map((h: string) => <li key={h}>{h}</li>)}</ul></>}
+      <div className="mt-3 flex flex-wrap items-center gap-3"><Action a={g.action} plan={plan} />
+        <span className="text-xs text-muted-foreground">{g.action.detail ?? ""} Review again on {day(g.review_on)}. Evidence: {g.strength}. Based on {g.basis}.</span></div>
+      <Figures x={x} cur={cur} />
+    </section>
+  );
+}
+
+function Row({ x, cur, plan }: { x: Any; cur: string; plan: (t: Any) => void }) {
+  const g = x.diagnosis;
+  return (
+    <article className="rounded-xl border bg-card p-4">
+      <div className="flex flex-wrap items-center gap-2"><Tag tone={DIAG_TONE[g.key]}>{g.title}</Tag><Link href={`/products/${x.product.id}`} className="min-w-0 flex-1 font-medium hover:text-primary">{x.product.name}</Link>
+        <span className="text-xs text-muted-foreground">{x.product.days_live} days live</span>{x.experiment && <Tag tone="info">Experiment {x.experiment.status}</Tag>}</div>
+      <p className="mt-1 text-sm">{g.observation}</p>
+      {g.hypotheses.length > 0 && <p className="text-xs text-muted-foreground">Possible causes: {g.hypotheses.join("; ")}.</p>}
+      <div className="mt-2 flex flex-wrap items-center gap-3"><Action a={g.action} plan={plan} /><span className="text-xs text-muted-foreground">{g.action.detail ?? ""} Review again on {day(g.review_on)}.</span></div>
+      <Figures x={x} cur={cur} />
+    </article>
+  );
+}
+
+const WEEK: [string, string, boolean][] = [["impressions", "Impressions", false], ["views", "Views", false], ["visits", "Visits", false], ["orders", "Orders", false], ["conversion", "Conversion", false],
+  ["revenue", "Revenue", true], ["fees", "Fees", true], ["refunds", "Refunds", true], ["profit", "Profit", true]];
+
+function Figures({ x, cur }: { x: Any; cur: string }) {
+  const show = (w: Any, k: string, m: boolean) => (w == null ? "—" : w[k] == null ? <span className="text-muted-foreground" title="Not entered">unknown</span>
+    : m ? <Signed v={w[k]} cur={cur} className="text-foreground" /> : k === "conversion" ? pct(w[k], 2) : num(w[k]));
+  return (
+    <div className="mt-3 overflow-x-auto">
+      <table className="w-full min-w-[36rem] text-sm">
+        <thead><tr className="text-xs text-muted-foreground"><th className="text-left font-normal" />{WEEK.map(([k, l]) => <th key={k} className="text-right font-normal">{l}</th>)}<th className="text-right font-normal">Time</th></tr></thead>
+        <tbody>
+          <tr><td className="text-xs text-muted-foreground">This week</td>{WEEK.map(([k, , m]) => <td key={k} className="text-right tabular-nums">{show(x.week, k, m)}</td>)}<td className="text-right">{x.product.time_hours ? `${x.product.time_hours} h total` : "not recorded"}</td></tr>
+          <tr><td className="text-xs text-muted-foreground">Week before</td>{WEEK.map(([k, , m]) => <td key={k} className="text-right tabular-nums">{show(x.prior, k, m)}</td>)}<td /></tr>
+          <tr><td className="text-xs text-muted-foreground">Since launch</td>{WEEK.map(([k, , m]) => <td key={k} className="text-right tabular-nums">{show(x.since_launch, k, m)}</td>)}<td /></tr>
+        </tbody>
+      </table>
+      {x.week.gaps.length > 0 && <p className="mt-1 text-xs text-muted-foreground">Gaps this week: {x.week.gaps.join("; ")}.</p>}
+      {x.week.conversion == null && <p className="text-xs text-muted-foreground">{x.week.conversion_basis}</p>}
+    </div>
+  );
+}
+
+// ---- products --------------------------------------------------------------------------------------------------------------
 function Products({ rows, cur }: { rows: Any[]; cur: string }) {
   const { act } = useAct();
-  if (!rows.length) return <Empty title="No products yet">Approve an opportunity to start one.</Empty>;
+  if (!rows.length) return <Empty title="No products yet">Approve an opportunity to start one, or add an existing Etsy listing in My shop data.</Empty>;
   return (
     <div className="space-y-3">{rows.map((r) => {
       const m = r.metrics, rec = r.recommendation;
@@ -58,7 +138,7 @@ function Products({ rows, cur }: { rows: Any[]; cur: string }) {
             {r.days_live != null && <span className="text-xs text-muted-foreground">{r.days_live} days live</span>}</div>
           {r.days_live != null ? (
             <dl className="mt-2 grid grid-cols-3 gap-2 text-sm sm:grid-cols-4 lg:grid-cols-8">
-              <M k="Impressions" v={m.impressions != null ? num(m.impressions) : "Not available"} /><M k="Visits" v={m.has_visit_data ? num(m.visits) : "Not entered"} /><M k="Favorites" v={num(m.favorites)} />
+              <M k="Impressions" v={m.impressions != null ? num(m.impressions) : "Not available"} /><M k="Visits" v={m.has_visit_data ? num(m.visits) : "Not entered"} /><M k="Views" v={m.views != null ? num(m.views) : "—"} />
               <M k="Orders" v={num(m.orders)} /><M k="Conversion" v={m.conversion != null ? pct(m.conversion, 2) : "—"} /><M k="Revenue" v={<Signed v={m.revenue} cur={cur} className="text-foreground" />} />
               <M k="Actual profit" v={<Signed v={m.profit} cur={cur} />} /><M k="Time invested" v={r.time_hours ? `${r.time_hours} h` : "Not recorded"} />
             </dl>
@@ -92,71 +172,85 @@ function TimeInput({ id, hours }: { id: string; hours: number }) {
   );
 }
 
-function Experiments({ rows, products }: { rows: Any[]; products: Any[] }) {
+// ---- experiments -----------------------------------------------------------------------------------------------------------
+function Experiments({ rows, products, draft, clear }: { rows: Any[]; products: Any[]; draft: Any; clear: () => void }) {
   const [add, setAdd] = useState(false);
+  const open = add || !!draft;
   return (
     <div className="space-y-3">
-      <Button variant="outline" onClick={() => setAdd(!add)}><Plus /> New experiment</Button>
-      {add && <NewExperiment products={products} done={() => setAdd(false)} />}
-      {rows.length === 0 && !add && <Empty icon={FlaskConical} title="No experiments yet">Change one thing at a time (a photo, the price, the title) and measure it against the period before.</Empty>}
+      {!open && <Button variant="outline" onClick={() => setAdd(true)}><Plus /> New experiment</Button>}
+      {open && <NewExperiment key={draft?.title ?? "new"} products={products} draft={draft} done={() => { setAdd(false); clear(); }} />}
+      {rows.length === 0 && !open && <Empty icon={FlaskConical} title="No experiments yet">Change one thing at a time (a photo, the price, the title) and compare it with the period before.</Empty>}
       {rows.map((e) => <Experiment key={e.id} e={e} />)}
     </div>
   );
 }
 
-function NewExperiment({ products, done }: { products: Any[]; done: () => void }) {
+function NewExperiment({ products, draft, done }: { products: Any[]; draft: Any; done: () => void }) {
   const { act } = useAct();
-  const [f, setF] = useState<Any>({ product_id: "", title: "", hypothesis: "", change: "", metric: "orders", target: "", budget: "0", review_days: "30" });
+  const [f, setF] = useState<Any>({ product_id: draft?.product_id ?? "", title: draft?.title ?? "", hypothesis: draft?.hypothesis ?? "", change: draft?.change ?? "",
+    metric: draft?.metric ?? "orders", target: draft?.target ?? "", budget: "0", review_days: String(draft?.review_days ?? 30), start_now: true });
+  const name = products.find((p) => p.id === f.product_id)?.name;
   return (
-    <Panel title="New experiment" sub="One hypothesis, one change, one metric. Results are compared with the same length of time before it started.">
+    <Panel title={draft ? `Experiment for ${name ?? "this listing"}` : "New experiment"} sub="One change, one hypothesis, one metric. The figures before the change are taken from what you already recorded: no retyping. You make the change on Etsy yourself; the app changes nothing.">
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Product"><Pick value={f.product_id} onChange={(v) => setF({ ...f, product_id: v })} options={[["", "Not tied to a product"], ...products.map((p) => [p.id, p.name] as [string, string])]} /></Field>
+        {!draft && <Field label="Listing"><Pick value={f.product_id} onChange={(v) => setF({ ...f, product_id: v })} options={[["", "Not tied to a listing"], ...products.map((p) => [p.id, p.name] as [string, string])]} /></Field>}
         <Field label="Title"><Input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="New first photo" /></Field>
-        <Field label="Hypothesis" className="sm:col-span-2"><Textarea rows={2} value={f.hypothesis} onChange={(e) => setF({ ...f, hypothesis: e.target.value })} placeholder="A lifestyle first photo will raise visits that turn into orders" /></Field>
-        <Field label="What changes"><Input value={f.change} onChange={(e) => setF({ ...f, change: e.target.value })} /></Field>
+        <Field label="The one change you make" className="sm:col-span-2" hint="Replace the … with what you will actually do."><Input value={f.change} onChange={(e) => setF({ ...f, change: e.target.value })} /></Field>
+        <Field label="Hypothesis" className="sm:col-span-2"><Textarea rows={2} value={f.hypothesis} onChange={(e) => setF({ ...f, hypothesis: e.target.value })} /></Field>
         <Field label="Metric"><Pick value={f.metric} onChange={(v) => setF({ ...f, metric: v })} options={[["orders", "Orders"], ["visits", "Visits"], ["favorites", "Favorites"], ["conversion", "Conversion"], ["revenue", "Revenue"], ["profit", "Profit"]]} /></Field>
         <Field label="Success looks like"><Input value={f.target} onChange={(e) => setF({ ...f, target: e.target.value })} placeholder="2 orders in 30 days" /></Field>
-        <Field label="Budget (from the experiment budget)"><Input type="number" min="0" step="0.01" value={f.budget} onChange={(e) => setF({ ...f, budget: e.target.value })} /></Field>
+        <Field label="Budget (from the experiment budget)" hint="0 for a free change. Money is only held, never spent by the app."><Input type="number" min="0" step="0.01" value={f.budget} onChange={(e) => setF({ ...f, budget: e.target.value })} /></Field>
         <Field label="Review after (days)"><Input type="number" min="1" value={f.review_days} onChange={(e) => setF({ ...f, review_days: e.target.value })} /></Field>
       </div>
-      <Go className="mt-3" run={async () => { const r = await act("/experiments", { body: { ...f, product_id: f.product_id || null } }, { ok: "Experiment planned" }); if (r) done(); }}>Save experiment</Go>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Go disabled={f.title.trim().length < 3 || f.hypothesis.trim().length < 10 || f.change.trim().length < 3 || f.change.includes("…")}
+          run={async () => { const r = await act("/experiments", { body: { ...f, product_id: f.product_id || null, start_now: true } }, { ok: "Experiment started: the figures before the change are recorded" }); if (r) done(); }}>I made the change today: start</Go>
+        <Go variant="outline" disabled={f.title.trim().length < 3 || f.hypothesis.trim().length < 10}
+          run={async () => { const r = await act("/experiments", { body: { ...f, product_id: f.product_id || null, start_now: false } }, { ok: "Experiment planned" }); if (r) done(); }}>Plan it for later</Go>
+        <Button variant="ghost" onClick={done}>Cancel</Button>
+      </div>
     </Panel>
   );
 }
 
+const CMP: [string, string, boolean][] = [["visits_known", "Visits", false], ["orders", "Orders", false], ["conversion", "Conversion %", false], ["visits_per_day", "Visits / day", false],
+  ["orders_per_day", "Orders / day", false], ["revenue", "Revenue", true], ["fees", "Fees", true], ["profit", "Profit", true]];
+
 function Experiment({ e }: { e: Any }) {
   const { act } = useAct();
-  const [verdict, setVerdict] = useState(e.enough_evidence ? "maintain" : "collect_more"), [outcome, setOutcome] = useState(""), [hours, setHours] = useState("");
+  const [verdict, setVerdict] = useState("inconclusive"), [outcome, setOutcome] = useState(""), [hours, setHours] = useState("");
   const cur = e.current, base = e.baseline;
   return (
     <article className="rounded-xl border bg-card p-4">
       <div className="flex flex-wrap items-center gap-2"><Tag tone={e.status === "running" ? "info" : e.status === "concluded" ? "good" : "mute"}>{e.status}</Tag><span className="min-w-0 flex-1 font-medium">{e.title}</span>
-        {e.product && <Link href={`/products/${e.product.id}`} className="text-xs text-primary">{e.product.name}</Link>}{e.review_on && <span className="text-xs text-muted-foreground">Review on {day(e.review_on)}</span>}</div>
-      <p className="mt-1 text-sm"><span className="text-muted-foreground">Hypothesis:</span> {e.hypothesis}</p>
-      {e.change && <p className="text-sm"><span className="text-muted-foreground">Change:</span> {e.change}</p>}
-      <p className="text-sm"><span className="text-muted-foreground">Metric:</span> {e.metric}{e.target && ` · success: ${e.target}`}</p>
+        {e.product && <Link href={`/products/${e.product.id}`} className="text-xs text-primary">{e.product.name}</Link>}{e.review_on && <span className={cn("text-xs", e.due ? "font-semibold text-amber-700" : "text-muted-foreground")}>{e.due ? "Due for review" : "Review on"} {day(e.review_on)}</span>}</div>
+      <p className="mt-1 text-sm"><span className="text-muted-foreground">Change:</span> {e.change || "—"}</p>
+      <p className="text-sm"><span className="text-muted-foreground">Hypothesis:</span> {e.hypothesis}</p>
+      <p className="text-sm"><span className="text-muted-foreground">Metric:</span> {e.metric}{e.target && ` · success: ${e.target}`} · <span className="text-muted-foreground">Cost:</span> {money(e.budget)} held{e.time_minutes ? `, ${(e.time_minutes / 60).toFixed(1)} h` : ""}</p>
       {(base || cur) && (
-        <table className="mt-2 w-full max-w-lg text-sm"><thead><tr className="text-xs text-muted-foreground"><th className="text-left font-normal" /><th className="text-right font-normal">Before</th><th className="text-right font-normal">During</th></tr></thead>
-          <tbody>{["visits", "orders", "conversion", "revenue", "profit"].map((k) => <tr key={k} className={k === e.metric ? "font-semibold" : ""}><td>{k}</td><td className="text-right tabular-nums">{base?.[k] ?? "—"}</td><td className="text-right tabular-nums">{cur?.[k] ?? "—"}</td></tr>)}</tbody></table>
+        <table className="mt-2 w-full max-w-xl text-sm"><thead><tr className="text-xs text-muted-foreground"><th className="text-left font-normal" /><th className="text-right font-normal">Before{base ? ` (${base.days} days)` : ""}</th><th className="text-right font-normal">During{cur ? ` (${cur.days} days)` : ""}</th></tr></thead>
+          <tbody>{CMP.map(([k, l, m]) => <tr key={k} className={k.startsWith(e.metric) ? "font-semibold" : ""}><td>{l}</td><td className="text-right tabular-nums">{base?.[k] == null ? "—" : m ? money(base[k]) : String(base[k])}</td><td className="text-right tabular-nums">{cur?.[k] == null ? "—" : m ? money(cur[k]) : String(cur[k])}</td></tr>)}</tbody></table>
       )}
-      {e.status === "running" && !e.enough_evidence && <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">Not enough visits yet for a reliable conclusion.</p>}
-      {e.status === "planned" && <Go className="mt-2" size="sm" run={() => act(`/experiments/${e.id}/start`, { method: "POST" }, { ok: "Experiment started: baseline recorded" })}>Start now</Go>}
+      {e.limitations.length > 0 && <div className="mt-2 text-xs text-muted-foreground"><p className="font-medium">Limitations</p><ul className="list-disc pl-4">{e.limitations.map((l: string) => <li key={l}>{l}</li>)}</ul></div>}
+      {e.status === "planned" && <Go className="mt-2" size="sm" run={() => act(`/experiments/${e.id}/start`, { method: "POST" }, { ok: "Experiment started: the figures before the change are recorded" })}>I made the change: start now</Go>}
       {e.status === "running" && (
-        <div className="mt-3 grid gap-2 sm:grid-cols-[12rem_1fr_7rem_auto] sm:items-end">
-          <Field label="What next"><Pick value={verdict} onChange={setVerdict} options={VERDICTS} /></Field>
-          <Field label="What you learned"><Input value={outcome} onChange={(x) => setOutcome(x.target.value)} /></Field>
+        <div className="mt-3 grid gap-2 sm:grid-cols-[13rem_1fr_7rem_auto] sm:items-end">
+          <Field label="Decision"><Pick value={verdict} onChange={setVerdict} options={VERDICTS} /></Field>
+          <Field label="Reason (required)"><Input value={outcome} onChange={(x) => setOutcome(x.target.value)} placeholder="What the figures showed" /></Field>
           <Field label="Hours spent"><Input type="number" min="0" step="0.5" value={hours} onChange={(x) => setHours(x.target.value)} /></Field>
-          <div className="flex gap-2"><Go size="sm" run={() => act(`/experiments/${e.id}/conclude`, { body: { verdict, outcome, time_minutes: Math.round(Number(hours || 0) * 60) } }, { ok: "Experiment concluded" })}>Conclude</Go>
+          <div className="flex gap-2"><Go size="sm" disabled={outcome.trim().length < 3} run={() => act(`/experiments/${e.id}/conclude`, { body: { verdict, outcome, time_minutes: Math.round(Number(hours || 0) * 60) } }, { ok: "Decision recorded" })}>Record decision</Go>
             <Go size="sm" variant="ghost" run={() => act(`/experiments/${e.id}/conclude`, { body: { abandon: true, outcome } }, { ok: "Experiment abandoned" })}>Abandon</Go></div>
         </div>
       )}
       {e.status === "concluded" && <p className="mt-2 text-sm"><Tag tone="good">{e.verdict_label}</Tag> {e.outcome}</p>}
+      {e.history.length > 0 && <p className="mt-2 text-xs text-muted-foreground">History: {e.history.slice().reverse().map((h: Any) => `${h.decision.replace(/_/g, " ")} ${when(h.at)}`).join(" → ")}</p>}
     </article>
   );
 }
 
 function Decisions({ rows }: { rows: Any[] }) {
-  if (!rows.length) return <Empty title="No decisions yet">Approvals, rejections, pauses and experiment conclusions are kept here with their reasons.</Empty>;
+  if (!rows.length) return <Empty title="No decisions yet">Approvals, rejections, pauses and experiment decisions are kept here with their reasons.</Empty>;
   return (
     <Panel flush>
       <ul className="divide-y text-sm">{rows.map((d) => (

@@ -94,34 +94,38 @@ async function createFromIdea(model: "pod" | "digital") {
   if (!c) {
     const all = (await call(`/api/opportunities?status=new&eligible=true&model=${model}`, undefined, "GET")).body;
     expect(all.length, `an eligible ${model} idea exists`).toBeGreaterThan(0);
-    const r = await call(`/api/simple/ideas/${all[0].id}/create`);
+    const r = await call(`/api/simple/ideas/${all[0].id}/create`, { acknowledge_weak: true }); // practice data is weak evidence
     expect(r.status).toBe(200);
     await page.goto(`/products/${r.body.product_id}`);
     return;
   }
   await page.goto(`/opportunities?open=${c.id}`);
-  await page.getByRole("button", { name: "Approve for development" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Approve" }).click();
+  await page.getByRole("button", { name: "Make this product" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Make this product" }).click();
+  // practice sample data is weak evidence: the app says so and asks for an explicit acknowledgement
+  await expect(page.getByRole("dialog").getByText("The evidence for this idea is weak")).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "I understand. Go ahead anyway" }).click();
   await expect(page).toHaveURL(/\/products\//, { timeout: 30_000 });
 }
 
 test("create a print-on-demand product: everything is prepared automatically", async () => {
   await createFromIdea("pod");
-  await expect(page.getByRole("tab", { name: "A. Product information" })).toBeVisible();
-  await page.getByRole("tab", { name: "A. Product information" }).click();
-  await expect(page.getByText("Profit per sale").first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole("tab", { name: /1. Details/ })).toBeVisible();
+  await page.getByRole("tab", { name: /1. Details/ }).click();
+  await expect(page.getByText("You earn per sale")).toBeVisible({ timeout: 60_000 });
   await expect(page.getByText("Who makes and ships it")).toBeVisible();
   await shot("42-product-info");
-  await page.getByRole("tab", { name: "B. Image prompts" }).click();
-  await expect(page.getByRole("button", { name: "Copy master prompt" })).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("tab", { name: /2. Picture prompts/ }).click();
+  await expect(page.getByRole("button", { name: "Copy the prompt" })).toBeVisible({ timeout: 60_000 });
   await expect(page.getByRole("link", { name: /Open ChatGPT/ })).toHaveAttribute("href", /chatgpt\.com/);
+  await page.getByText("See each prompt on its own").click();
   await expect(page.getByText(/Save this image as 01-artwork\.png/).first()).toBeVisible();
   await shot("43-image-prompts");
 });
 
 test("upload artwork and pictures: recognised and checked automatically", async () => {
-  await page.getByRole("tab", { name: "C. Upload images & files" }).click();
-  await page.getByLabel(/I made these files/).check();
+  await page.getByRole("tab", { name: /3. Pictures & files/ }).click();
+  await expect(page.getByText("Still needed:")).toBeVisible();
   await page.getByLabel("Choose files").setInputFiles([await picture("01-artwork.png", 3000, 3600, true), await picture("02-main.png", 2700, 2025, false),
     { name: "broken.png", mimeType: "image/png", buffer: Buffer.from("not an image") }]);
   await expect(page.getByText("Used as Production artwork")).toBeVisible({ timeout: 60_000 });
@@ -132,7 +136,7 @@ test("upload artwork and pictures: recognised and checked automatically", async 
 });
 
 test("preview, confirm and publish", async () => {
-  await page.getByRole("tab", { name: "D. Preview & publish" }).click();
+  await page.getByRole("tab", { name: /4. Listing preview/ }).click();
   await expect(page.getByText("Ready to publish").first()).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText("How it will look on Etsy")).toBeVisible();
   await expect(page.getByRole("button", { name: "Publish to Etsy" })).toBeDisabled(); // needs the owner's own words
@@ -155,12 +159,11 @@ test("the published product appears in Products", async () => {
 
 test("a digital product: the real download file is made, then published", async () => {
   await createFromIdea("digital");
-  await page.getByRole("tab", { name: "C. Upload images & files" }).click();
+  await page.getByRole("tab", { name: /3. Pictures & files/ }).click();
   await expect(page.getByText(/made by the app/).first()).toBeVisible({ timeout: 60_000 });
-  await page.getByLabel(/I made these files/).check();
   await page.getByLabel("Choose files").setInputFiles([await picture("02-main.png", 2700, 2025, false)]);
   await expect(page.getByText("Used as Main listing image")).toBeVisible({ timeout: 30_000 });
-  await page.getByRole("tab", { name: "D. Preview & publish" }).click();
+  await page.getByRole("tab", { name: /4. Listing preview/ }).click();
   await expect(page.getByText("Ready to publish").first()).toBeVisible({ timeout: 30_000 });
   await page.getByLabel("What did you decide or change yourself?").fill(CONTRIB);
   const ack = page.getByLabel("I have read these points");

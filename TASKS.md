@@ -11,10 +11,12 @@
 - [x] **Phase 11 V2 foundation**: capital policy enforced on the server, Command Center, Opportunity Intelligence with labelled evidence and decisions, unified lifecycle, Performance & Learning (experiments, decision history), scenarios, feature status, eight-section navigation
 - [x] **Phase 10 Free Mode**: zero-cost default, server-side cost authorisation, local AI selection, Costs page, autostart
 - [x] **Phase 9 Simple Mode**: Generate Product Ideas, automatic preparation, ChatGPT prompts, smart upload, readiness, one-click publish, durable workflows
+- [x] **V3.0 first shop session**: My shop data (manual path without an API key, traffic periods, statement preview and idempotent import, profit per listing traced to the statement), Research Inbox and idea comparison with an evidence-quality gate, weekly review with prefilled experiments, readiness proof kinds and the smallest real check
 
 ## Needs you
 
-- [ ] Record your real capital deposit (Finance & Risk → Capital & budgets) and review the capital policy
+- [ ] Your first real check (free): in the real workspace, My shop data → add one live listing, enter a week of Shop Manager figures, import your latest monthly statement and compare the profit page with Etsy line by line (see docs/FIRST_SHOP_SESSION.md)
+- [ ] Record your real capital deposit (Money → Capital & budgets) and review the capital policy
 
 - [ ] Install Docker Desktop (if wanted) and run `docker compose up -d --build`
 - [ ] Add an AI key; generate one real image and compare its logged cost with the provider's bill
@@ -26,7 +28,9 @@
 ## Next engineering work
 
 - [ ] Unify `general.working_capital` with the capital policy; apply the reserve to supplier order submission
-- [ ] Permitted review source (own shop reviews) for customer complaints; visits sync
+- [ ] Permitted review source (own shop reviews) for customer complaints
+- [ ] Check the statement row mapping against a real downloaded statement and adjust `statements.TITLE_MAP` if needed
+- [ ] Research planning (C3) and adversarial evaluation (D); OCR for research screenshots only with a free local engine
 - [ ] Typed client pages from the API schema
 
 - [ ] Multi-property variations and GPSR fields for EU sales

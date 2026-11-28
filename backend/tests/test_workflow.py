@@ -52,7 +52,7 @@ def test_mvp_end_to_end(client, db, fx, simulated_ai):
     assert o["eligible"], o["filters"]
 
     # approve → product
-    p = ok(client.post(f"/api/opportunities/{o['id']}/decide?status=approved"))["product"]
+    p = ok(client.post(f"/api/opportunities/{o['id']}/decide?status=approved&acknowledge_weak=true"))["product"]
     pid = p["id"]
     assert p["stage"] == "design"
 

@@ -20,23 +20,23 @@ type Section = { href: string; label: string; icon: React.ElementType; sub: [str
 // The seller's work, in the order it happens. Sub-pages appear under the section you are in (all of them in Advanced Mode).
 // Every older route still works, and search also finds pages by their former names.
 export const SECTIONS: Section[] = [
-  { href: "/", label: "Home", icon: LayoutDashboard, sub: [["/readiness", "Before launch"]] },
-  { href: "/opportunities", label: "Ideas", icon: Lightbulb, sub: [["/research", "Market data"], ["/opportunities/manage", "All ideas (table)"]] },
+  { href: "/", label: "Home", icon: LayoutDashboard, sub: [["/shop", "My shop data"], ["/readiness", "Before launch"]] },
+  { href: "/opportunities", label: "Ideas", icon: Lightbulb, sub: [["/research/inbox", "Research Inbox"], ["/research", "Market data"], ["/opportunities/manage", "All ideas (table)"]] },
   { href: "/products", label: "Products", icon: Package, sub: [["/create", "In progress"], ["/studio", "Design studio"], ["/mockups", "Mockups"], ["/pipeline", "Pipeline board"]] },
-  { href: "/listings", label: "Listings", icon: Tags, sub: [["/orders", "Orders"], ["/customer-service", "Customer messages"]] },
-  { href: "/finance", label: "Money", icon: DollarSign, sub: [["/costs", "Costs & Free Mode"]] },
+  { href: "/listings", label: "Listings", icon: Tags, sub: [["/shop?tab=listings", "My Etsy listings"], ["/orders", "Orders"], ["/customer-service", "Customer messages"]] },
+  { href: "/performance", label: "Results", icon: ChartLine, sub: [["/performance?tab=review", "Weekly review"], ["/performance?tab=experiments", "Experiments"], ["/analyst", "Business advice"]] },
+  { href: "/finance", label: "Money", icon: DollarSign, sub: [["/shop?tab=profit", "Profit per listing"], ["/costs", "Costs & Free Mode"]] },
   { href: "/marketing", label: "Marketing", icon: Megaphone, sub: [] },
-  { href: "/performance", label: "Results", icon: ChartLine, sub: [["/analyst", "Business advice"]] },
   { href: "/settings", label: "Settings", icon: Settings, sub: [["/settings?tab=business", "Business mode"], ["/settings/integrations", "Integrations"], ["/suppliers", "Suppliers"],
     ["/automations", "Automation & safety"], ["/setup", "Complete setup (optional)"], ["/settings/status", "System status"], ["/activity", "Activity log"]] },
 ];
 const owns = (s: Section, path: string) => (s.href === "/" ? path === "/" || s.sub.some(([h]) => path.startsWith(h)) : path.startsWith(s.href) || s.sub.some(([h]) => path.startsWith(h)));
 // Former section names stay searchable so old habits and bookmarks still lead somewhere.
-const FORMER: [string, string][] = [["/", "Command Center"], ["/opportunities", "Opportunity Intelligence"], ["/products", "Product Studio"], ["/listings", "Listings & Launch"],
+const FORMER: [string, string][] = [["/shop", "Shop data, traffic and statement import"], ["/research/inbox", "Compare ideas"], ["/", "Command Center"], ["/opportunities", "Opportunity Intelligence"], ["/products", "Product Studio"], ["/listings", "Listings & Launch"],
   ["/finance", "Finance & Risk"], ["/marketing", "Growth & Marketing"], ["/performance", "Performance & Learning"], ["/settings", "Settings & Integrations"], ["/discover", "Discover Products"]];
 const PAGES = [...SECTIONS.flatMap((s) => [{ href: s.href, label: s.label }, ...s.sub.map(([href, label]) => ({ href, label: `${s.label}: ${label}` }))]),
   ...FORMER.map(([href, label]) => ({ href, label }))];
-const TABBAR: Nav[] = [["/", "Home", LayoutDashboard], ["/opportunities", "Ideas", Lightbulb], ["/products", "Products", Package], ["/listings", "Listings", Tags], ["/finance", "Money", DollarSign]];
+const TABBAR: Nav[] = [["/", "Home", LayoutDashboard], ["/opportunities", "Ideas", Lightbulb], ["/products", "Products", Package], ["/listings", "Listings", Tags], ["/performance", "Results", ChartLine]];
 
 export function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();

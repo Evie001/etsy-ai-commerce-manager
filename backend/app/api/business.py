@@ -1,8 +1,9 @@
 """V2: Command Center, capital policy, Opportunity Intelligence, Performance & Learning and feature status."""
+from datetime import date
 from decimal import Decimal
 from typing import Literal
 
-from fastapi import APIRouter, File, UploadFile
+from fastapi import APIRouter, File, Query, UploadFile
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field, ValidationError
 
@@ -214,13 +215,14 @@ def opportunity(oid: str, db: Db, user: Viewer):
 class Decide(BaseModel):
     decision: Literal["investigate", "approve", "reject", "monitor", "insufficient"]
     reason: str = Field("", max_length=2000)
+    acknowledge_weak: bool = False
 
 
 @api.post("/intel/opportunities/{oid}/decide")
 def decide(oid: str, body: Decide, db: Db, user: Operator):
     o = get_or_404(db, Opportunity, oid)
     if body.decision == "approve":  # approval starts development (free preparation work); nothing is published or spent
-        p, _ = launch.create_from_idea(db, o, user.email, body.reason)
+        p, _ = launch.create_from_idea(db, o, user.email, body.reason, acknowledge_weak=body.acknowledge_weak)
     else:
         p = opportunities.decide(db, o, lifecycle.DECISIONS[body.decision], user.email, body.reason)
         db.commit()
@@ -266,6 +268,7 @@ class NewExperiment(BaseModel):
     target: str = Field("", max_length=500)
     budget: Decimal = Field(Decimal(0), ge=0, le=100000)
     review_days: int = Field(30, ge=1, le=365)
+    start_now: bool = False  # the change is made today: the baseline is the same number of days just before
 
 
 @api.post("/experiments")
@@ -278,13 +281,13 @@ def new_experiment(body: NewExperiment, db: Db, user: Operator):
 @api.post("/experiments/{eid}/start")
 def start_experiment(eid: str, db: Db, user: Operator):
     e = get_or_404(db, Experiment, eid)
-    learning.start_experiment(db, e)
+    learning.start_experiment(db, e, user.email)
     db.commit()
     return jsonable_encoder(learning.exp_view(db, e))
 
 
 class Conclude(BaseModel):
-    verdict: Literal["improve", "maintain", "reprice", "expand", "pause", "discontinue", "collect_more", ""] = ""
+    verdict: Literal["keep", "revise", "stop", "inconclusive", "improve", "maintain", "reprice", "expand", "pause", "discontinue", "collect_more", ""] = ""
     outcome: str = Field("", max_length=4000)
     time_minutes: int = Field(0, ge=0, le=100000)
     abandon: bool = False
@@ -296,6 +299,13 @@ def conclude(eid: str, body: Conclude, db: Db, user: Operator):
     learning.conclude(db, e, verdict=body.verdict, outcome=body.outcome, time_minutes=body.time_minutes, actor=user.email, abandon=body.abandon)
     db.commit()
     return jsonable_encoder(learning.exp_view(db, e))
+
+
+@api.get("/review/weekly")
+def weekly_review(db: Db, user: Viewer, until: date | None = None, days: int = Query(7, ge=7, le=31)):
+    """The weekly review: the listing that needs attention first, with the observation and one next action. Advisory only."""
+    from ..services import review
+    return jsonable_encoder(review.weekly(db, S.workspace(db), until, days))
 
 
 @api.get("/decisions")

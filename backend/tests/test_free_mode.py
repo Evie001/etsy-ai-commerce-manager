@@ -240,7 +240,7 @@ def test_free_product_flow_with_a_failing_local_model_uses_rules(client, free, f
     assert pod is None or pod["capital_warning"]
     c = next(c for c in ideas if c["eligible"] and c["business_model"] == "digital")
     assert c["free_tools"]
-    r = client.post(f"/api/simple/ideas/{c['id']}/create").json()
+    r = client.post(f"/api/simple/ideas/{c['id']}/create", json={"acknowledge_weak": True}).json()  # practice data is weak evidence: acknowledged
     assert r["workflow"]["status"] in ("succeeded", "partial"), r["workflow"]
     li = db.scalar(select(Listing).where(Listing.product_id == r["product_id"]))
     assert li.origin == "template"  # the free rules took over; no paid model was tried
@@ -257,7 +257,7 @@ def test_restart_during_creation_resumes_in_free_mode(client, free, fx, monkeypa
     c = next(c for c in client.get("/api/simple/discover").json()["ideas"] if c["eligible"])
     monkeypatch.setattr(jobs, "run_sync", False)
     monkeypatch.setattr(jobs._pool, "submit", lambda *a: None)
-    wid = client.post(f"/api/simple/ideas/{c['id']}/create").json()["workflow"]["id"]
+    wid = client.post(f"/api/simple/ideas/{c['id']}/create", json={"acknowledge_weak": True}).json()["workflow"]["id"]
     free.expire_all()
     free.scalar(select(Job).where(Job.kind == "workflow.run")).status = "failed"
     free.commit()

@@ -86,7 +86,10 @@ def compare_suppliers(db: Session, env: str, product_type: str, countries: list[
 
 # ---- scoring -------------------------------------------------------------------------------------
 def _best_obs(db: Session, env: str, keywords: list[str], metric: str, pick) -> Observation | None:
-    obs = [o for k in keywords if (o := research.latest(db, env, k, metric))]
+    # A figure the owner labelled as a signal outside Etsy never stands in for Etsy demand, competition or price.
+    from .evidence import GENERAL_SCOPES
+    ex = GENERAL_SCOPES if metric in ("search_volume", "competition_listings", "price_median", "price_average", "clicks") else ()
+    obs = [o for k in keywords if (o := research.latest(db, env, k, metric, ex))]
     return pick(obs, key=lambda o: o.value) if obs else None
 
 
@@ -272,11 +275,19 @@ def _filters(db: Session, o: Opportunity, pref: S.Preferences, margin: Decimal |
         gate("Capital policy", "review", "; ".join(why))
     else:
         gate("Capital policy", "pass", f"Fits your capital policy: about {need['total']} {pos['currency']} needed before the first payout")
+    from . import ideas
+    eg = ideas.gate(db, o)
+    gate("Evidence quality", eg["status"], eg["message"])
     if cost > pref.max_production_cost:
         gate("Maximum production cost", "fail", f"{cost} exceeds {pref.max_production_cost}")
     if o.business_model not in pref.business_models:
         gate("Business model", "fail", "Not enabled in your preferences")
     return out
+
+
+def ideas_gate_reasons(db: Session, o: Opportunity) -> list[str]:
+    from . import ideas
+    return ideas.gate(db, o)["reasons"]
 
 
 def working_capital(db: Session, o: Opportunity) -> dict[str, Any]:
@@ -395,7 +406,7 @@ def generate(db: Session, count: int, *, niche: str = "", confirmed: bool = Fals
 
 
 # ---- decisions -----------------------------------------------------------------------------------
-def decide(db: Session, o: Opportunity, status: str, actor: str, reason: str = "") -> Product | None:
+def decide(db: Session, o: Opportunity, status: str, actor: str, reason: str = "", acknowledge_weak: bool = False) -> Product | None:
     if status not in ("approved", "rejected", "saved", "new", "monitoring", "insufficient"):
         raise AppError("bad_status", "Unknown decision")
     if o.status == "approved":
@@ -408,14 +419,21 @@ def decide(db: Session, o: Opportunity, status: str, actor: str, reason: str = "
         if fails:
             raise Blocked("filters_failed", "Mandatory filters failed: " + "; ".join(f"{f['name']}: {f['message']}"
                                                                                        for f in fails), fails)
+        weak = next((f for f in o.filters if f["name"] == "Evidence quality" and f["status"] == "review"), None)
+        if weak and not acknowledge_weak:  # weak evidence never qualifies an idea silently
+            reasons = ideas_gate_reasons(db, o)
+            raise Blocked("weak_evidence", "Approving starts free preparation work only, but the demand behind it is not measured well. "
+                          "Your acknowledgement is kept with the decision.", [{"message": r} for r in reasons] or [{"message": weak["message"]}])
     o.status, o.decided_by, o.decided_at = status, actor, utcnow()
     audit(db, "opportunity", status, actor=actor, entity=o, summary=o.name)
-    from . import lifecycle
+    from . import ideas, lifecycle
     lifecycle.record(db, env=o.environment, entity_type="opportunity", entity_id=o.id, name=o.name,
                      decision=lifecycle.OPP_STATUS.get(status, status), reason=reason, actor=actor,
                      evidence={"score": str(o.score), "eligible": o.eligible, "confidence": (o.scoring or {}).get("confidence"),
                                "margin": (o.economics or {}).get("margin_percent"), "evidence": o.evidence[:6],
-                               "failed_checks": [f["name"] for f in o.filters if f["status"] == "fail"]})
+                               "failed_checks": [f["name"] for f in o.filters if f["status"] == "fail"],
+                               "weak_evidence_acknowledged": bool(acknowledge_weak and status == "approved"),
+                               "review": ideas.snapshot(db, o)})
     if status != "approved":
         return None
     i = o.inputs

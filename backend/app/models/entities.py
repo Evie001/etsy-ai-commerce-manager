@@ -655,7 +655,8 @@ class ListingStat(Row):
     product_id: Mapped[str] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), index=True)
     day: Mapped[date]
     impressions: Mapped[int | None]  # not offered by the Etsy API: entered from Etsy's Stats page, or unknown
-    visits: Mapped[int] = mapped_column(default=0)
+    views: Mapped[int | None]  # page views (the Etsy API's cumulative `views` counter); not the same as visits
+    visits: Mapped[int | None]  # visits from Shop Manager; unknown when only views were synchronised
     favorites: Mapped[int] = mapped_column(default=0)
     ad_spend: Mapped[Decimal] = mapped_column(Money, default=0)
     source: Mapped[str] = mapped_column(String(60), default="manual")
@@ -803,3 +804,67 @@ class CustomerNeed(Row):
     quote: Mapped[str] = mapped_column(Text)
     source: Mapped[str] = mapped_column(String(160), default="")
     collected_on: Mapped[date | None]
+
+
+# ---- shop data (first real shop workflow) ---------------------------------------------------------------
+class TrafficPeriod(Row):
+    """Shop Manager figures for a clearly defined period, as the owner (or a file) reported them.
+
+    Every figure is nullable: a box left empty is unknown, never zero. `kind='snapshot'` rows hold an all-time
+    (cumulative) counter read on one day; only the difference between two snapshots becomes a period, so a counter
+    entered twice can never inflate a total.
+    """
+    __tablename__ = "traffic_periods"
+    __table_args__ = (env_check(), UniqueConstraint("environment", "fingerprint", name="uq_traffic_fingerprint"),
+                      CheckConstraint("ends_on >= starts_on", name="period_order"))
+    environment: Mapped[str] = mapped_column(String(12), default="live", index=True)
+    product_id: Mapped[str | None] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), index=True)
+    scope: Mapped[str] = mapped_column(String(10), default="listing")  # listing | shop
+    kind: Mapped[str] = mapped_column(String(10), default="period")  # period | snapshot | derived
+    starts_on: Mapped[date]
+    ends_on: Mapped[date]
+    impressions: Mapped[int | None]
+    views: Mapped[int | None]
+    visits: Mapped[int | None]
+    favorites: Mapped[int | None]
+    orders: Mapped[int | None]
+    units: Mapped[int | None]
+    revenue: Mapped[Decimal | None] = mapped_column(Money)
+    currency: Mapped[str] = mapped_column(String(3), default="USD")
+    source: Mapped[str] = mapped_column(String(20), default="manual")  # manual | file | etsy_api
+    source_detail: Mapped[str] = mapped_column(Text, default="")
+    nature: Mapped[str] = mapped_column(String(12), default="actual")
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    entered_by: Mapped[str] = mapped_column(String(255), default="")
+
+
+class StatementImport(Row):
+    """One Etsy statement file: previewed row by row, then committed with the owner's resolutions."""
+    __tablename__ = "statement_imports"
+    __table_args__ = (env_check(),)
+    environment: Mapped[str] = mapped_column(String(12), default="live", index=True)
+    filename: Mapped[str] = mapped_column(String(255), default="")
+    sha256: Mapped[str] = mapped_column(String(64), index=True)
+    period_start: Mapped[date | None]
+    period_end: Mapped[date | None]
+    status: Mapped[str] = mapped_column(String(12), default="preview", index=True)  # preview | committed
+    rows: Mapped[list[Any]] = mapped_column(default=list)
+    resolutions: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    report: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    actor: Mapped[str] = mapped_column(String(255), default="")
+    committed_at: Mapped[datetime | None]
+
+
+class IdeaEvidence(Row):
+    """The owner's link between an idea and one piece of evidence, with its stance. A snapshot keeps what was seen,
+    so a decision stays understandable after a licensed figure expires and is deleted."""
+    __tablename__ = "idea_evidence"
+    __table_args__ = (env_check(),)
+    environment: Mapped[str] = mapped_column(String(12), default="live", index=True)
+    opportunity_id: Mapped[str] = mapped_column(ForeignKey("opportunities.id", ondelete="CASCADE"), index=True)
+    observation_id: Mapped[str | None] = mapped_column(ForeignKey("observations.id", ondelete="SET NULL"), index=True)
+    need_id: Mapped[str | None] = mapped_column(ForeignKey("customer_needs.id", ondelete="CASCADE"), index=True)
+    stance: Mapped[str] = mapped_column(String(12), default="supports")  # supports | conflicts | context | ignored
+    note: Mapped[str] = mapped_column(Text, default="")
+    snapshot: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    actor: Mapped[str] = mapped_column(String(255), default="")

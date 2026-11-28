@@ -557,7 +557,7 @@ def test_alura_figures_disappear_after_24_hours_everywhere(db, web, fx):
     assert "1200" not in text and "24.1" not in text and "4000" not in text
     assert top.score > 0, "the conclusion stays"
     with pytest.raises(AppError):
-        opportunities.decide(db, top, "approved", "owner")
+        opportunities.decide(db, top, "approved", "owner", acknowledge_weak=True)
     assert not db.scalar(select(Observation.id).where(Observation.source == "alura"))
     assert db.scalar(select(Observation.id).where(Observation.source == "wikimedia")), "other sources are kept"
 

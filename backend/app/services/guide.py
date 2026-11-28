@@ -205,8 +205,22 @@ def clear_practice(db: Session) -> dict[str, int]:
     """Empties the simulation workspace. Live rows cannot match any of these conditions."""
     if S.workspace(db) != "simulation":
         raise AppError("not_simulation", "Switch to practice mode first")
-    from ..models import LedgerEntry
+    from ..models import (
+        Commitment,
+        CustomerNeed,
+        Decision,
+        Experiment,
+        InboxItem,
+        LedgerEntry,
+        Setting,
+        StatementImport,
+        TrafficPeriod,
+    )
     n: dict[str, int] = {}
+    for m in (TrafficPeriod, StatementImport, CustomerNeed, InboxItem, Experiment, Decision, Commitment):
+        n[m.__tablename__] = db.execute(m.__table__.delete().where(m.environment == "simulation")).rowcount
+    db.execute(Setting.__table__.delete().where(Setting.key.in_(("manual_shop:simulation", "statement_windows:simulation", "statement_import:simulation",
+                                                                  "active_shop:simulation"))))
     prods = select(Product.id).where(Product.environment == "simulation")
     db.execute(ContentItem.__table__.delete().where(ContentItem.product_id.in_(prods)))
     db.execute(CustomerCase.__table__.delete().where(CustomerCase.order_id.in_(select(Order.id).where(Order.environment == "simulation"))))

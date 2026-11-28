@@ -179,6 +179,9 @@ def features(db: Session) -> list[dict[str, str]]:
 
     def data(ok: bool) -> str:
         return "demo" if not live else ("real_data" if ok else "needs_setup")
+    from ..models import StatementImport, TrafficPeriod
+    real_statement = bool(db.scalar(select(StatementImport.id).where(StatementImport.environment == "live", StatementImport.status == "committed").limit(1)))
+    real_traffic = bool(db.scalar(select(TrafficPeriod.id).where(TrafficPeriod.environment == "live").limit(1)))
     out = [
         ("command", "Home", "Capital position and budgets", data(pos["capital_status"] == "recorded"),
          "Practice workspace figures." if not live else "Record your capital deposit in Finance; until then the $100 is a plan." if pos["capital_status"] == "planned" else "From your ledger."),
@@ -186,6 +189,8 @@ def features(db: Session) -> list[dict[str, str]]:
         ("opportunities", "Ideas", "One-click discovery with capital checks", "partial",
          "Free sources only; exact Etsy volumes need Alura. Customer complaints are not collected (no permitted source)."),
         ("opportunities", "Ideas", "Decisions and decision history", "functional", ""),
+        ("opportunities", "Ideas", "Research Inbox and idea comparison", "functional",
+         "Paste phrases, import CSV/XLSX or type observations; buyer quotes come from you. Weak or expired evidence never qualifies an idea silently."),
         ("studio", "Products", "Digital product files (PDF, spreadsheet, PNG, ZIP)", "functional", ""),
         ("studio", "Products", "Artwork", "partial", "Made by hand in ChatGPT from prepared prompts; the app checks and packages it."),
         ("studio", "Products", "Print-on-demand products", "mock_tested" if printful and live else "needs_setup" if live else "demo",
@@ -194,14 +199,17 @@ def features(db: Session) -> list[dict[str, str]]:
         ("listings", "Listings", "Publishing to Etsy", "mock_tested" if etsy and live else "needs_setup" if live else "demo",
          "Connect the shop in Settings. Publishing always needs your confirmation and fits the listing budget." if not etsy
          else "Tested only with simulated Etsy responses; never run against a real shop. Always needs your confirmation."),
-        ("finance", "Money", "Ledger, fees and product profitability", data(etsy_real) if etsy_real or not etsy else "mock_tested",
-         "Etsy orders and statements import once the shop is connected." if not etsy else "" if etsy_real else "Shop connected; no real read verified yet."),
+        ("finance", "Money", "Statement import and profit per listing", "demo" if not live else "real_data" if real_statement else "needs_setup",
+         "Works without an API key (My shop data). Checked with fixtures and practice runs." if not real_statement
+         else "From your real Etsy statement."),
+        ("finance", "Money", "Order and ledger sync from Etsy", data(etsy_real) if etsy_real or not etsy else "mock_tested",
+         "Optional: needs read-only Etsy access." if not etsy else "" if etsy_real else "Shop connected; no real read verified yet."),
         ("finance", "Money", "Scenarios and break-even", "functional", "Assumptions you choose, never shown as actual results."),
         ("finance", "Money", "Cash-flow projection", "functional", "A projection from the last 30 days, labelled as such."),
         ("growth", "Marketing", "Organic post writing and calendar", "functional" if ai else "partial", "" if ai else "Without local AI the posts come from templates."),
         ("growth", "Marketing", "Channel performance", "in_development", "No social network statistics are connected."),
-        ("performance", "Results", "Product evidence and recommendations", data(etsy_real),
-         "Visits must be synced or entered; impressions are not in the Etsy API."),
+        ("performance", "Results", "Weekly review and recommendations", "demo" if not live else "real_data" if real_traffic else "needs_setup",
+         "From the Shop Manager figures you enter for a period; impressions only when Etsy shows them. Advice only."),
         ("performance", "Results", "Experiments", "functional", ""),
         ("settings", "Settings", "Local AI", "functional" if ai else "needs_setup", "" if ai else "Start Ollama with a model to enable AI writing."),
     ]

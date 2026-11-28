@@ -33,6 +33,7 @@ METRICS: dict[str, tuple[set[str], str]] = {
     "google_trending_min": (set(), "searches, at least"),
     "trend_index": ({"trend index", "interest", "trend", "index"}, "index 0-100"),
     "pinterest_growth": ({"growth mom", "monthly change", "pct growth mom", "growth yoy", "yearly change"}, "percent"),
+    "sales_estimate": (set(), "sales per month"),  # a third party's estimate of sales; Research Inbox only
 }
 KEYWORD_HEADERS = {"keyword", "keywords", "query", "search term", "term", "tag", "trend"}
 # Provider presets fix what the numbers *are*. eRank volumes are the provider's own estimates.
@@ -178,10 +179,12 @@ def etsy_snapshot(db: Session, keyword: str, total: int, prices: list[Decimal], 
 
 
 # ---- analysis ------------------------------------------------------------------------------------
-def latest(db: Session, env: str, keyword: str, metric: str) -> Observation | None:
-    return db.scalar(select(Observation).where(
-        Observation.environment == env, Observation.keyword == norm_kw(keyword), Observation.metric == metric,
-        Observation.period == "", alive()).order_by(Observation.retrieved_at.desc()).limit(1))
+def latest(db: Session, env: str, keyword: str, metric: str, exclude_scopes: tuple[str, ...] = ()) -> Observation | None:
+    st = select(Observation).where(Observation.environment == env, Observation.keyword == norm_kw(keyword), Observation.metric == metric,
+                                   Observation.period == "", alive())
+    if exclude_scopes:
+        st = st.where(Observation.scope.not_in(exclude_scopes))
+    return db.scalar(st.order_by(Observation.retrieved_at.desc()).limit(1))
 
 
 def trend_series(db: Session, env: str, keyword: str, metric: str = "trend_index") -> list[tuple[str, float]]:

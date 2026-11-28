@@ -267,10 +267,14 @@ def rescore(db: Db, user: Operator):
     return {"rescored": n}
 
 
+class AckIn(BaseModel):
+    acknowledge_weak: bool = False  # sent back by the confirmation dialog after the owner read why the evidence is weak
+
+
 @api.post("/opportunities/{oid}/decide")
-def decide_opp(oid: str, db: Db, user: Operator, status: str):
+def decide_opp(oid: str, db: Db, user: Operator, status: str, acknowledge_weak: bool = False, body: AckIn | None = None):
     o = get_or_404(db, Opportunity, oid)
-    p = opportunities.decide(db, o, status, user.email)
+    p = opportunities.decide(db, o, status, user.email, acknowledge_weak=acknowledge_weak or bool(body and body.acknowledge_weak))
     db.commit()
     return {"opportunity": row(o), "product": row(p) if p else None}
 

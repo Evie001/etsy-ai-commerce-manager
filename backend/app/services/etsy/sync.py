@@ -2,7 +2,8 @@
 
 Only GET requests (getListingsByShop). Nothing is written to Etsy, so it runs in Development Mode too.
 `views` and `num_favorers` are cumulative counters in Etsy's listing object: the difference between two snapshots is
-recorded as that day's visits and favourites. The first snapshot only sets the baseline; no figure is invented for
+recorded as that day's views and favourites. Views are page views, not visits: Etsy's API offers no visits figure, so
+visits stay unknown until the owner enters them from Shop Manager. The first snapshot only sets the baseline; no figure is invented for
 the days before it.
 """
 from datetime import timedelta
@@ -80,11 +81,11 @@ def apply(db: Session, shop: Shop, rows: list[dict], today=None) -> dict[str, An
             continue
         s = db.scalar(select(ListingStat).where(ListingStat.environment == env, ListingStat.product_id == p.id, ListingStat.day == today))
         if s is None:
-            s = ListingStat(environment=env, product_id=p.id, day=today, visits=0, favorites=0, source="Etsy API (views since last sync)",
+            s = ListingStat(environment=env, product_id=p.id, day=today, views=0, favorites=0, source="Etsy API (views since last sync)",
                             nature="actual" if env == "live" else "simulated")
             db.add(s)
-        s.visits += dv
-        s.favorites += df
+        s.views = (s.views or 0) + dv
+        s.favorites = (s.favorites or 0) + df
         out["stats"] += 1
     db.flush()
     return out
@@ -98,8 +99,9 @@ def sync_listings(db: Session, shop: Shop) -> dict[str, Any]:
         rows += c.listings(st)
     out = apply(db, shop, rows)
     shop.config = {**shop.config, "listings_synced_at": utcnow().isoformat(), "listings_seen": len(rows)}
-    from ..integrations import record_verification
-    record_verification(db, "etsy", "Read your shop's listings", True)
+    if shop.environment == "live":  # only a real shop's real answer counts as live verification
+        from ..integrations import record_verification
+        record_verification(db, "etsy", "Read your shop's listings", True)
     db.commit()
     return out
 

@@ -26,7 +26,12 @@ Browser ── Next.js 16 (UI, same-origin /api proxy) ── FastAPI ── Pos
 | `services/costs.py`, `api/costs.py` | Free Mode: cost classification of every outside operation, enforcement, Costs page |
 | `services/ai/local.py` | Hardware detection and local model choice for Ollama |
 | `agents/registry.py` | The 14 agents and what each cannot do |
-| `frontend/src/app/(app)` | One folder per sidebar page; product workspace in `products/[id]` |
+| `services/shopdata.py`, `api/shopdata.py` | My shop data: shop choice, manual listings, setup steps, traceable profit per listing (`/api/shopdata/...`) |
+| `services/traffic.py` | Shop Manager figures per period: impressions, views, visits, favourites, orders, units kept apart; overlaps never added |
+| `services/statements.py` | Etsy statement: tolerant reading, row-by-row preview, owner choices, idempotent commit, trace to the statement line |
+| `services/inbox.py`, `services/ideas.py`, `api/inbox.py` | Research Inbox (paste, CSV/XLSX, mapping, correction, duplicates), evidence per idea, evidence-quality gate, comparison |
+| `services/review.py` | Weekly review: one listing first, observation, hypotheses, one advisory next action |
+| `frontend/src/app/(app)` | One folder per sidebar page; product workspace in `products/[id]`; `shop` (My shop data), `research/inbox`, `opportunities/compare` |
 
 ## Decisions
 
@@ -65,6 +70,20 @@ Browser ── Next.js 16 (UI, same-origin /api proxy) ── FastAPI ── Pos
     adding a second state machine. Decisions are stored with their reason and evidence (`decisions`).
 19. **Features report their own status.** `intelligence.features` derives Fully functional / Connected to real data / Partially
     implemented / Awaiting configuration / In development / Practice data from the configuration, and every main page shows it.
+
+20. **One importer, one ledger.** The statement preview and the quick import share `statements.read`; a booked row's identity
+    (`stmt:<hash>`, numbered for identical rows) is the duplicate guarantee across re-imports and overlapping files. A sale
+    without an order becomes an order once (`orders.process`), so revenue, the app's fee estimate (replaced by the statement for
+    the days it covers) and the statement's real fees all land in the existing ledger. Profit per listing is read from there.
+21. **Traffic is never inflated.** `traffic_periods` store what Shop Manager reported for a defined period; empty is unknown.
+    Overlaps are not added, partial periods are not split, an all-time counter becomes a period only as a difference, and the
+    Etsy API's `views` counter is stored as views (migration 0007 moved older rows), never as visits. Conversion is computed
+    only when orders and visits describe the same listing and days.
+22. **Weak evidence never qualifies silently.** `ideas.gate` adds an *Evidence quality* gate: fresh demand measured on Etsy
+    passes; estimates, outside signals, practice data or old figures need an acknowledgement stored with the decision; expired
+    figures fail. A figure the owner labels as outside Etsy never stands in for Etsy demand, competition or price.
+23. **Proof kinds are never merged.** Readiness items carry `evidence_kind` (development test, practice run, live read-only,
+    owner-reviewed, real reconciliation). Only a real request from a real (`live`) shop records a live verification.
 
 ## Security summary
 

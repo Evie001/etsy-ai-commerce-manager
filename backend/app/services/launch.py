@@ -258,14 +258,14 @@ W.flow("prepare", [W.Step("identity", "Product details", _identity), W.Step("sup
                    W.Step("check", "Checking everything", _check)])
 
 
-def create_from_idea(db: Session, o: Opportunity, actor: str, reason: str = "") -> tuple[Product, Workflow]:
+def create_from_idea(db: Session, o: Opportunity, actor: str, reason: str = "", acknowledge_weak: bool = False) -> tuple[Product, Workflow]:
     """Create This Product: approves the idea (its gates still apply) and starts preparing everything."""
     if o.status == "approved":
         p = db.scalar(select(Product).where(Product.opportunity_id == o.id).limit(1))
         if p is None:
             raise AppError("already_approved", "This idea already became a product")
     else:
-        p = opportunities.decide(db, o, "approved", actor, reason)
+        p = opportunities.decide(db, o, "approved", actor, reason, acknowledge_weak=acknowledge_weak)
     db.commit()
     return p, W.start(db, "prepare", entity_id=p.id, entity_type="products", actor=actor, environment=p.environment)
 

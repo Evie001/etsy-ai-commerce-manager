@@ -36,17 +36,20 @@ Optional: `scripts\autostart.ps1` starts the app when you sign in to Windows.
 
 ## Normal use
 
-The app has eight sections, in the order of the business: **Command Center**, **Opportunity Intelligence**, **Product Studio**,
-**Listings & Launch**, **Finance & Risk**, **Growth & Marketing**, **Performance & Learning**, **Settings & Integrations**.
+The sections follow the work: **Home**, **Ideas** (Research Inbox), **Products**, **Listings**, **Results** (weekly review),
+**Money**, **Marketing**, **Settings**. Home shows the workflow *Research → Product → Listing → Results → Decision* with the
+next step highlighted, the **My shop data** entry point and this week's lead. Step by step: [Your first shop session](docs/FIRST_SHOP_SESSION.md).
 
-1. On the Command Center, click **Find My Next Business Opportunity**. It reviews your results and capital, collects permitted market data,
-   challenges every idea against your capital policy and recommends only what passes. It may say that nothing is worth doing yet.
-2. Open an opportunity: every line says whether it is observed, calculated, an estimate, an AI hypothesis or unknown, with the arguments
-   against. Decide: Approve for development, Investigate further, Monitor, Insufficient evidence or Reject. Your reason is kept.
-3. Approving prepares the product (listing, price, ChatGPT image prompts, files). Paste the prompts into ChatGPT and upload the pictures.
-4. In **Preview & publish**, check fees, margin and the publishing cost, write your own creative contribution and confirm. Publishing is
-   refused if it would break your listing budget or reserve.
-5. In **Performance & Learning**, enter visits, run one experiment at a time and follow the recommendations once there is enough evidence.
+1. **Ideas › Research Inbox**: paste the phrases you want to compare for one buyer, import a CSV/XLSX or type observations,
+   check and correct the preview, then compare ideas and save a reasoned decision. Weak or expired evidence is labelled and
+   never qualifies an idea silently.
+2. Approving prepares the product (listing, price, ChatGPT image prompts, files). Publishing still needs your confirmation; or
+   publish by hand on Etsy and tie the product to its listing in **My shop data**.
+3. **Home › My shop data**: choose your shop (no API key needed), add your listing, enter Shop Manager figures for a period,
+   import the monthly statement (preview first; re-importing never doubles anything) and read the profit per listing, traced to
+   each statement line, with how certain it is.
+4. **Results › Weekly review**: the listing that needs attention, the observation behind it, possible causes and one next
+   step. Turn it into an experiment without retyping anything, then record keep, revise, stop or inconclusive with a reason.
 
 The $100 is a **planned** allocation until you record the deposit in **Finance & Risk → Capital & budgets**. Change the limits in
 **Settings → Capital policy**. **Settings → System status** shows what really works today. Press **Ctrl+K** to find anything.
@@ -76,7 +79,7 @@ Run `uv` with `UV_PROJECT_ENVIRONMENT=%LOCALAPPDATA%\etsy-acm\venv` (the scripts
 
 ## Documents
 
-[ARCHITECTURE](ARCHITECTURE.md) · [PROJECT_STATUS](PROJECT_STATUS.md) · [TASKS](TASKS.md) ·
+[First shop session](docs/FIRST_SHOP_SESSION.md) · [ARCHITECTURE](ARCHITECTURE.md) · [PROJECT_STATUS](PROJECT_STATUS.md) · [TASKS](TASKS.md) ·
 [Free Mode](docs/FREE_MODE.md) · [Simplified workflow](docs/SIMPLE_WORKFLOW.md) · [Market data](docs/MARKET_DATA.md) · [Research and sources](docs/RESEARCH.md) · [Deployment](docs/DEPLOYMENT.md)
 
 The term "Etsy" is a trademark of Etsy, Inc. This application uses the Etsy API but is not endorsed or certified by Etsy, Inc.

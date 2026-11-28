@@ -9,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
-from .api import business, costs, create, guide, market, operate, platform, simple
+from .api import business, costs, create, guide, inbox, market, operate, platform, shopdata, simple
 from .api.deps import client_ip, limiter
 from .core.config import get_config
 from .core.db import SessionLocal
@@ -99,5 +99,5 @@ def health():
     return {"ok": True, "started_at": STARTED_AT.isoformat()}
 
 
-for r in (guide.api, market.api, platform.api, create.api, operate.api, simple.api, costs.api, business.api):
+for r in (guide.api, market.api, platform.api, create.api, operate.api, simple.api, costs.api, business.api, shopdata.api, inbox.api):
     app.include_router(r, prefix="/api")

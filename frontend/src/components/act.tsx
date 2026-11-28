@@ -20,6 +20,7 @@ const CONFIRM: Record<string, { flag: string; title: string; button: string; dan
   confirm_publish: { flag: "confirm", title: "Publish this listing?", button: "Publish", danger: true },
   confirm_spend: { flag: "confirm", title: "Order production?", button: "Order production", danger: true },
   acknowledge_required: { flag: "acknowledge", title: "Review the warnings", button: "I have reviewed these. Approve" },
+  weak_evidence: { flag: "acknowledge_weak", title: "The evidence for this idea is weak", button: "I understand. Go ahead anyway" },
 };
 
 const Ctx = createContext<{ act: Act; ask: (a: Ask) => Promise<boolean> } | null>(null);

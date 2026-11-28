@@ -220,6 +220,9 @@ def compute_profit(db: Session, o: Order) -> dict:
                 prod += finance.convert(db, (p.production_cost or D0) * it.quantity, p.currency, o.currency)
                 ship += finance.convert(db, p.shipping_cost or D0, p.currency, o.currency)
                 nature = "estimated"
+            elif p.production_cost:  # a digital product's own cost per sale (a font or clip-art licence, for example)
+                prod += finance.convert(db, p.production_cost * it.quantity, p.currency, o.currency)
+                nature = "estimated"
     units = sum(i.quantity for i in o.items) or 1
     net_item = o.subtotal - o.discount if o.subtotal - o.discount >= 0 else D0
     e = finance.Economics(currency=o.currency, price=net_item / units, quantity=units, shipping_charged=o.shipping_charged,

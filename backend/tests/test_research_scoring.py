@@ -116,7 +116,10 @@ def test_derived_price_cannot_satisfy_its_own_gate(db, fx):
 
 def test_approval_creates_one_product(db, fx):
     o = opp(db, inputs={"price": "30", "production_cost": "6", "shipping_cost": "5"})
-    p = opportunities.decide(db, o, "approved", "me")
+    with pytest.raises(Blocked) as e:  # no demand evidence at all: weak, so never approved silently
+        opportunities.decide(db, o, "approved", "me")
+    assert e.value.code == "weak_evidence"
+    p = opportunities.decide(db, o, "approved", "me", acknowledge_weak=True)
     assert p.price == D(30) and p.sku.startswith("ACM-") and p.environment == "simulation"
     with pytest.raises(AppError):
         opportunities.decide(db, o, "approved", "me")

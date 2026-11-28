@@ -19,6 +19,7 @@ const ST: Record<string, { tone: Tone; icon: React.ElementType }> = {
   awaiting_credentials: { tone: "warn", icon: KeyRound }, owner_action: { tone: "warn", icon: UserCheck }, deferred: { tone: "info", icon: Clock },
   not_applicable: { tone: "mute", icon: MinusCircle },
 };
+const KIND: Record<string, Tone> = { development_test: "info", practice_run: "sim", live_read_only: "good", owner_reviewed: "good", real_reconciliation: "good", system_state: "mute", none: "warn" };
 const STAGE: Record<string, string> = {
   development_incomplete: "Development incomplete: critical checks failed or were not tested",
   development_complete_owner_actions_pending: "Development checks pass; owner actions are still needed before controlled production verification",
@@ -80,10 +81,20 @@ export function ReadinessCenter() {
               <li key={i.key} className="grid gap-1 px-4 py-2.5 sm:grid-cols-[13rem_1fr]">
                 <div className="flex flex-wrap items-center gap-1.5"><StatusTag s={i.status} label={i.status_label} />{i.critical && <Tag tone={i.blocking ? "bad" : "mute"}>Critical</Tag>}</div>
                 <div className="min-w-0"><p className="font-medium">{i.label}</p><p className="text-xs text-muted-foreground">{i.evidence}</p>
+                  {i.evidence_kind && <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs"><Tag tone={KIND[i.evidence_kind.kind] ?? "mute"}>{i.evidence_kind.label}</Tag>
+                    {i.evidence_kind.at && <span className="text-muted-foreground">{when(i.evidence_kind.at)}</span>}{i.evidence_kind.scope && <span className="text-muted-foreground">· {i.evidence_kind.scope}</span>}</p>}
                   {i.resolution && <p className="text-xs"><span className="font-medium">To resolve:</span> {i.resolution}</p>}
+                  {i.action && <div className="mt-1"><StepAction a={i.action} /></div>}
                   {i.risk && <p className="text-xs text-amber-700 dark:text-amber-300">Disclosed risk: {i.risk}</p>}</div>
               </li>))}</ul>
           </Panel>))}
+        <Panel title="What kind of proof stands behind each check" sub="These are never merged: a practice run is not a live check, and a test with simulated responses proves the code, not the real integration.">
+          <ul className="flex flex-wrap gap-1.5">{Object.entries(r.evidence_kinds).map(([k, l]) => <li key={k}><Tag tone={KIND[k] ?? "mute"}>{String(l)}</Tag></li>)}</ul>
+          {r.digital_only && <p className="mt-2 text-xs text-muted-foreground">Your shop sells digital products only, so supplier checks are marked Not applicable.</p>}
+        </Panel>
+        <section id="smallest"><Panel title="The smallest real check, when you choose to launch" sub="Each step is yours to do; the app does none of them by itself. Steps 1 to 7 cost nothing.">
+          <ol className="list-decimal space-y-1.5 pl-5 text-sm">{r.smallest_real_check.map((x: Any) => <li key={x.step}><span className="font-medium">{x.step}.</span> <span className="text-muted-foreground">{x.detail}</span></li>)}</ol>
+        </Panel></section>
         <p className="text-xs text-muted-foreground">Evaluated {when(r.evaluated_at)}. Test evidence: {Object.keys(r.test_files).length ? Object.entries(r.test_files).map(([f, t]) => `${f} (${when(t)})`).join(", ") : "none recorded; run scripts\\verify.ps1"}.</p>
       </div>
     )}</Async>

@@ -25,6 +25,12 @@ VERIFY_DIR = BACKEND_DIR.parent / "verification"
 LABEL = {"passed": "Passed", "failed": "Failed", "not_tested": "Not tested", "awaiting_credentials": "Awaiting credentials",
          "owner_action": "Requires owner action", "deferred": "Deferred production verification", "not_applicable": "Not applicable"}
 ACCEPTABLE = ("passed", "deferred", "not_applicable")
+# What kind of proof stands behind a claim. These are never merged: a practice run is not a live verification, and a
+# test with mocked responses proves the code, not the real integration.
+EVIDENCE = {"development_test": "Development test (automated, mocked outside services)", "practice_run": "Practice run (practice workspace)",
+            "live_read_only": "Live read-only check (a real request to the real service)", "owner_reviewed": "Checked by you",
+            "real_reconciliation": "Real financial reconciliation (your real Etsy statement)", "system_state": "Current state of this installation",
+            "none": "No evidence yet"}
 CATEGORIES = [("application", "Application"), ("financial", "Financial"), ("intelligence", "Intelligence"), ("product", "Product"),
               ("execution", "Execution"), ("growth", "Growth and learning")]
 
@@ -59,6 +65,15 @@ class Item:
     resolution: str = ""
     risk: str = ""  # disclosed production risk when deferred
     extra: dict = field(default_factory=dict)
+
+
+def _proof(kind: str, at: Any = None, scope: str = "") -> dict[str, Any]:
+    return {"kind": kind, "label": EVIDENCE[kind], "at": at.isoformat() if hasattr(at, "isoformat") else at, "scope": scope}
+
+
+def _tests_proof(ev: dict) -> dict[str, Any]:
+    newest = max(ev["files"].values(), default=None)
+    return _proof("development_test" if ev["tests"] else "none", newest, "Automated tests on this computer; Etsy, suppliers and AI were simulated")
 
 
 def _from_tests(patterns: tuple[str, ...], ev: dict) -> tuple[str, str]:
@@ -168,6 +183,63 @@ def _dev_lock(db: Session, ev: dict) -> tuple[str, str]:
     return _from_tests(("development_mode", "test_v3"), ev)
 
 
+def digital_only(db: Session) -> bool:
+    return set(S.load(db, S.Preferences).business_models) <= {"digital"}
+
+
+def _suppliers(db: Session, ev: dict) -> tuple[str, str]:
+    if digital_only(db):
+        return "not_applicable", "Your shop sells digital products only (Settings > Preferences), so no supplier is involved."
+    return "deferred", "Tested only with simulated supplier responses; never run for real (a real order costs money)."
+
+
+def _practice(db: Session, kind: str) -> Any:
+    return db.scalar(select(func.max(Workflow.finished_at)).where(Workflow.environment == "simulation", Workflow.kind == kind,
+                                                                  Workflow.status == "succeeded"))
+
+
+def _accounting(db: Session, ev: dict) -> tuple[str, str, dict]:
+    from ..models import StatementImport
+    from . import shopdata
+    real = db.scalar(select(StatementImport).where(StatementImport.environment == "live", StatementImport.status == "committed")
+                     .order_by(StatementImport.committed_at.desc()).limit(1))
+    if real is not None:
+        start = datetime.combine(real.period_start, datetime.min.time(), tzinfo=UTC)
+        end = datetime.combine(real.period_end, datetime.min.time(), tzinfo=UTC) + timedelta(days=1)
+        c = shopdata.profit(db, "live", start, end)["certainty"]
+        scope = f"{real.filename or 'statement'}, {real.period_start} to {real.period_end}"
+        if c["status"] == "reconciled":
+            return "passed", f"Your real statement ({scope}) is imported and reconciled.", _proof("real_reconciliation", real.committed_at, scope)
+        return "owner_action", f"Real statement imported ({scope}) but not reconciled: " + "; ".join(c["issues"][:3]), _proof("real_reconciliation", real.committed_at, scope)
+    practice = db.scalar(select(StatementImport).where(StatementImport.environment == "simulation", StatementImport.status == "committed")
+                         .order_by(StatementImport.committed_at.desc()).limit(1))
+    if practice is not None:
+        return ("deferred", f"Statement import and reconciliation worked in a practice run on {practice.committed_at.date()} ({practice.filename}). "
+                "It only becomes real when you import your own statement in the real workspace.", _proof("practice_run", practice.committed_at, practice.filename))
+    return "deferred", "Needs a real Etsy statement; tested with fixtures only.", _tests_proof(ev)
+
+
+def _etsy_live(db: Session, ev: dict) -> tuple[str, str, dict]:
+    at = _practice(db, "publish")
+    if at:
+        return ("deferred", f"A practice publication succeeded on {at.date()} against the app's stand-in for Etsy. It has never run against a real shop "
+                "(each publication costs a listing fee).", _proof("practice_run", at, "Practice workspace, simulated Etsy"))
+    return "deferred", "Tested only with simulated Etsy responses; never run against a real shop (each publication costs a listing fee).", _tests_proof(ev)
+
+
+def _manual_path(db: Session, ev: dict) -> tuple[str, str, dict]:
+    from ..models import StatementImport, TrafficPeriod
+    status, text_ = _from_tests(("test_shopdata",), ev)
+    t = db.scalar(select(func.max(TrafficPeriod.updated_at)).where(TrafficPeriod.environment == "simulation"))
+    st = db.scalar(select(func.max(StatementImport.committed_at)).where(StatementImport.environment == "simulation"))
+    real = db.scalar(select(func.max(StatementImport.committed_at)).where(StatementImport.environment == "live"))
+    if real:
+        return status, f"{text_} You have used it with your real shop.", _proof("real_reconciliation", real, "Real workspace")
+    if t and st:
+        return status, f"{text_} Practice run: traffic entered and a statement imported by hand (last {st.date()}).", _proof("practice_run", st, "Practice workspace")
+    return status, text_, _tests_proof(ev)
+
+
 ITEMS: list[Item] = [
     # application
     Item("db", "application", "Database and migrations", True, _db, resolution="Start the app once with Start.cmd; it applies migrations."),
@@ -184,9 +256,9 @@ ITEMS: list[Item] = [
          risk="Some Etsy fees are taken from third parties or Etsy Help excerpts; the first statement may differ."),
     Item("fx", "financial", "Exchange rates", True, _fx, resolution="Finance & Risk > Exchange rates."),
     Item("stress", "financial", "Financial stress testing", False, tests=("scenario", "stress"), resolution="Run scripts\\verify.ps1."),
-    Item("accounting", "financial", "Expense and payout accounting against a real Etsy statement", True,
-         lambda db, ev: ("deferred", "Needs a real Etsy statement; tested with fixtures only."),
-         risk="The Etsy ledger type mapping has only been tested with fixtures, not with a real statement.", resolution="Import your first real statement and compare."),
+    Item("accounting", "financial", "Expense and payout accounting against a real Etsy statement", True, _accounting,
+         risk="The Etsy ledger type mapping has only been tested with fixtures, not with a real statement.",
+         resolution="In the real workspace: My shop data > Statement, upload your first real statement, check the preview and import it."),
     Item("capital_recorded", "financial", "Real starting capital recorded", True, _capital, resolution="Finance & Risk > Capital & budgets > Record a capital deposit (real workspace)."),
     # intelligence
     Item("sources", "intelligence", "Permitted data sources with real observations", False, _sources, resolution="Opportunity Intelligence > Find My Next Business Opportunity in the real workspace."),
@@ -202,19 +274,19 @@ ITEMS: list[Item] = [
     Item("package", "product", "Complete product package export", False, tests=("package_export",), resolution="Phase E of the roadmap."),
     # execution
     Item("etsy", "execution", "Etsy integration configured", True, _etsy, resolution="Settings > Etsy."),
-    Item("etsy_live", "execution", "Real Etsy draft and publication", True,
-         lambda db, ev: ("deferred", "Tested only with simulated Etsy responses; never run against a real shop (each publication costs a listing fee)."),
+    Item("manual_path", "execution", "Shop data without an API key (manual entry and statement import)", False, _manual_path,
+         tests=("test_shopdata",), resolution="Run scripts\\verify.ps1, then try My shop data in the practice workspace."),
+    Item("etsy_live", "execution", "Real Etsy draft and publication", True, _etsy_live,
          risk="Publishing has only been tested against mocked Etsy responses; the first real publication may reveal differences.",
          resolution="After activation, publish one listing and verify it in Shop Manager."),
     Item("listing_prep", "execution", "Listing preparation and compliance checks", True, tests=("listing_field_rules", "policy_rules", "ip_scan", "protected_term"), resolution="Run scripts\\verify.ps1."),
     Item("approval", "execution", "Human approval and publishing safeguards", True, tests=("unapproved_listing", "change_after", "automation_can_never_publish", "never_duplicates"), resolution="Run scripts\\verify.ps1."),
-    Item("suppliers_live", "execution", "Real supplier product and order", False,
-         lambda db, ev: ("deferred", "Tested only with simulated supplier responses; never run for real (a real order costs money)."), risk="Supplier orders were tested with mocked APIs only.",
+    Item("suppliers_live", "execution", "Real supplier product and order", False, _suppliers, risk="Supplier orders were tested with mocked APIs only.",
          resolution="Only needed for print on demand; order one sample after activation if you choose POD."),
     Item("fallback", "execution", "Manual publishing fallback (export)", False, tests=("listings_export", "package_export"), resolution="Run scripts\\verify.ps1."),
     # growth
     Item("marketing", "growth", "Organic marketing content", False, tests=("marketing",), resolution="Run scripts\\verify.ps1."),
-    Item("performance", "growth", "Performance import and evidence rules", False, tests=("more_evidence", "suggests_improving"), resolution="Run scripts\\verify.ps1."),
+    Item("performance", "growth", "Performance import and evidence rules", False, tests=("more_evidence", "suggests_improving", "weekly_review"), resolution="Run scripts\\verify.ps1."),
     Item("experiments", "growth", "Experiment tracking", False, tests=("experiment",), resolution="Run scripts\\verify.ps1."),
     Item("decisions", "growth", "Historical decision storage", False, tests=("decisions_keep",), resolution="Run scripts\\verify.ps1."),
 ]
@@ -227,7 +299,12 @@ WHY = {"backup": "A verified backup is the only way back if the database or this
        "fx": "Moroccan fees and payouts are in dirhams; an old rate distorts every profit figure.",
        "recovery": "Work that stopped half-way should be resumed or cancelled before anything else.",
        "db": "The app cannot run correctly on an outdated database."}
+VERIFY = {"label": "Command to run", "command": "powershell -ExecutionPolicy Bypass -File scripts\\verify.ps1"}
 ACTION = {"backup": {"label": "How to back up", "command": "powershell -ExecutionPolicy Bypass -File scripts\\backup.ps1"},
+          "db": {"label": "Restart the app", "command": "Start.cmd"}, "accounting": {"label": "Open My shop data", "href": "/shop?tab=statement"},
+          "manual_path": {"label": "Open My shop data", "href": "/shop"}, "sources": {"label": "Open the Research Inbox", "href": "/research/inbox"},
+          "secrets": {"label": "Where the key is", "command": "Keep a copy of the file .env (ACM_ENCRYPTION_KEY) somewhere safe"},
+          "etsy_live": {"label": "Smallest real check", "href": "/readiness#smallest"}, "suppliers_live": {"label": "Preferences", "href": "/settings?tab=preferences"},
           "fees": {"label": "Review fees", "href": "/finance?tab=fees"}, "fx": {"label": "Update the rate", "href": "/finance?tab=fx"},
           "recovery": {"label": "Open activity log", "href": "/activity?tab=jobs"}, "etsy": {"label": "Open integrations", "href": "/settings/integrations"},
           "capital_recorded": {"label": "Finance & Risk", "href": "/finance?tab=capital"}}
@@ -235,10 +312,18 @@ LATER = {"capital_recorded": "Only when you decide to start for real, after ever
          "etsy": "Only needed for a real shop; the practice workspace works without it."}
 
 
+def action_for(i: dict[str, Any]) -> dict[str, Any] | None:
+    if i["key"] in ACTION:
+        return ACTION[i["key"]]
+    if i["status"] in ("not_tested", "failed") and i["evidence_kind"]["kind"] in ("development_test", "none"):
+        return VERIFY
+    return None
+
+
 def next_steps(flat: list[dict[str, Any]]) -> dict[str, Any]:
     def step(i: dict[str, Any]) -> dict[str, Any]:
         return {"key": i["key"], "title": i["label"], "status": i["status"], "status_label": i["status_label"],
-                "why": WHY.get(i["key"], i["evidence"]), "resolution": i["resolution"], "action": ACTION.get(i["key"])}
+                "why": WHY.get(i["key"], i["evidence"]), "resolution": i["resolution"], "action": action_for(i)}
     now: list[dict[str, Any]] = [step(i) for i in flat if i["status"] == "failed" and i["critical"]]
     untested = [i for i in flat if i["status"] == "not_tested"]
     if untested:
@@ -260,12 +345,20 @@ def report(db: Session) -> dict[str, Any]:
         items = []
         for it in (i for i in ITEMS if i.category == key):
             try:
-                status, evidence = it.check(db, ev) if it.check else _from_tests(it.tests, ev)
+                out = it.check(db, ev) if it.check else _from_tests(it.tests, ev)
             except Exception as e:  # a check that cannot run is not a pass
-                status, evidence = "failed", f"Check could not run: {str(e)[:200]}"
-            items.append({"key": it.key, "label": it.label, "critical": it.critical, "status": status, "status_label": LABEL[status],
-                          "evidence": evidence, "resolution": "" if status in ("passed", "not_applicable") else it.resolution,
-                          "blocking": it.critical and status not in ACCEPTABLE, "risk": it.risk if status == "deferred" else ""})
+                out = ("failed", f"Check could not run: {str(e)[:200]}", _proof("system_state", utcnow()))
+            status, evidence = out[0], out[1]
+            proof = out[2] if len(out) > 2 else (_tests_proof(ev) if (it.tests and not it.check) or "recorded test" in evidence or "Run scripts" in evidence
+                                                 or "No recorded test" in evidence else _proof("owner_reviewed" if it.key in ("fees", "backup") and status == "passed"
+                                                                                                else "system_state", utcnow(), "This installation"))
+            if it.key == "etsy" and status == "passed":
+                proof = _proof("live_read_only", (get_verification(db) or {}).get("last_ok_at"), "Read-only requests to your real shop")
+            item = {"key": it.key, "label": it.label, "critical": it.critical, "status": status, "status_label": LABEL[status],
+                    "evidence": evidence, "evidence_kind": proof, "resolution": "" if status in ("passed", "not_applicable") else it.resolution,
+                    "blocking": it.critical and status not in ACCEPTABLE, "risk": it.risk if status == "deferred" else ""}
+            item["action"] = None if status in ("passed", "not_applicable") else action_for(item)
+            items.append(item)
         cats.append({"key": key, "label": label, "items": items})
     flat = [i for c in cats for i in c["items"]]
     applicable = [i for i in flat if i["status"] != "not_applicable"]
@@ -276,7 +369,28 @@ def report(db: Session) -> dict[str, Any]:
         pct = 99
     stage = ("development_incomplete" if any(i["status"] in ("failed", "not_tested") and i["critical"] for i in flat)
              else "ready_for_controlled_verification" if not blocking else "development_complete_owner_actions_pending")
-    return {"categories": cats, "evaluated_at": utcnow(), "test_files": ev["files"], "next": next_steps(flat),
+    return {"categories": cats, "evaluated_at": utcnow(), "test_files": ev["files"], "next": next_steps(flat), "smallest_real_check": SMALLEST,
+            "evidence_kinds": EVIDENCE, "digital_only": digital_only(db),
             "summary": {"passed": len(passed), "applicable": len(applicable), "percent": pct, "blocking": len(blocking), "stage": stage,
                         "commercially_validated": False},
             "risks": [{"key": i["key"], "text": i["risk"]} for i in flat if i["risk"]]}
+
+
+def get_verification(db: Session) -> dict[str, Any] | None:
+    from .integrations import verification
+    return verification(db, "etsy")
+
+
+# The smallest real verification, for when the owner decides to launch. Each step is done by the owner; the app
+# never does any of them by itself.
+SMALLEST = [
+    {"step": "Back up and verify a restore", "detail": "scripts\\backup.ps1, then scripts\\backup.ps1 -VerifyOnly <file>. Costs nothing."},
+    {"step": "Confirm the fee rules", "detail": "Finance > Fees: compare each rule with Etsy's fee page; mark the ones you checked."},
+    {"step": "Switch to the real workspace and record your real deposit", "detail": "Money > Capital & budgets > Record a capital deposit, only for money you really set aside."},
+    {"step": "Name your shop and add one listing that already exists on Etsy", "detail": "My shop data: the manual path needs no API key and sends nothing to Etsy."},
+    {"step": "Enter one week of Shop Manager figures for that listing", "detail": "My shop data > Traffic: Views, Visits, Favorites and Orders for the same dates."},
+    {"step": "Import your latest real monthly statement", "detail": "Shop Manager > Finances > Monthly statements > Download CSV, then My shop data > Statement. Check the preview, resolve every row, import."},
+    {"step": "Compare the profit page with Etsy", "detail": "The fees, sales and deposits must match the statement line by line. This is the first real financial reconciliation."},
+    {"step": "Optional, free: connect read-only Etsy access", "detail": "Register a free app at etsy.com/developers, connect, click Check connection. Only reads."},
+    {"step": "Only then, and only if you choose: Commercial Mode", "detail": "Settings > Business mode. Activation itself publishes and spends nothing; every publication still asks you to confirm and costs a listing fee."},
+]
