@@ -22,7 +22,7 @@ export default function Welcome() {
   const { act } = useAct();
   const [at, setAt] = useState(0);
   const guide = useApi("/guide"), ai = useApi(at >= 2 ? "/guide/ai" : null), settings = useApi("/settings"), fx = useApi("/finance?days=7");
-  const [capital, setCapital] = useState<string | null>(null), [cur, setCur] = useState<string | null>(null), [rate, setRate] = useState(""), [pick, setPick] = useState(""), [key, setKey] = useState("");
+  const [cur, setCur] = useState<string | null>(null), [rate, setRate] = useState(""), [pick, setPick] = useState(""), [key, setKey] = useState("");
   const g = settings.data?.general;
   const mad = fx.data?.fx?.find((r: { base: string; quote: string }) => r.base === "USD" && r.quote === "MAD");
   const finish = async (to: string) => {
@@ -51,9 +51,8 @@ export default function Welcome() {
           {!guide.data?.fx_ready && <details className="text-sm"><summary className="cursor-pointer text-muted-foreground">Type it myself</summary><div className="mt-2 flex gap-2"><Input aria-label="Dirhams for one dollar" inputMode="decimal" placeholder="Dirhams for 1 USD" value={rate} onChange={(e) => setRate(e.target.value)} /><Go variant="outline" disabled={!Number(rate)} run={() => act("/finance/fx", { body: { base: "USD", quote: "MAD", rate: Number(rate), as_of: new Date().toISOString().slice(0, 10), source: "Entered by you" } }, { ok: "Rate saved" })}>Save</Go></div></details>}
           <p className="text-xs text-muted-foreground">Rates by <a className="underline" href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer">Exchange Rate API</a>.</p>
         </div>
-        <div className="grid gap-4 rounded-2xl border bg-card p-5 sm:grid-cols-2">
-          <Field label="Show my results in"><Pick value={cur ?? g?.reporting_currency ?? "USD"} onChange={setCur} options={[["USD", "US dollars"], ["MAD", "Moroccan dirhams"], ["EUR", "Euros"], ["GBP", "British pounds"]]} /></Field>
-          <Field label="Planned starting capital" hint="What you intend to invest when you start for real. A plan: nothing is spent, and the money is only counted once you record the deposit."><Input inputMode="decimal" value={capital ?? "100"} onChange={(e) => setCapital(e.target.value)} /></Field>
+        <div className="rounded-2xl border bg-card p-5">
+          <Field label="Show my results in" hint="No starting budget is needed: figures come from the sales and costs you record."><Pick value={cur ?? g?.reporting_currency ?? "USD"} onChange={setCur} options={[["USD", "US dollars"], ["MAD", "Moroccan dirhams"], ["EUR", "Euros"], ["GBP", "British pounds"]]} /></Field>
         </div>
       </>}
       {at === 2 && <>
@@ -82,7 +81,6 @@ export default function Welcome() {
         {at > 0 ? <Button variant="ghost" onClick={() => setAt(at - 1)}><ArrowLeft /> Back</Button> : <Button variant="ghost" onClick={() => finish("/")}>Skip setup</Button>}
         {at < 3 && <Go size="lg" run={async () => {
           if (at === 1 && cur !== null && !(await act("/settings/general", { method: "PUT", body: { reporting_currency: cur } }))) return;
-          if (at === 1 && capital !== null && !(await act("/simple/setup", { method: "PUT", body: { planned_capital: Number(capital) || 0 } }))) return;
           next();
         }}>Continue <ArrowRight /></Go>}
       </div>

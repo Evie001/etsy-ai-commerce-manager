@@ -51,12 +51,12 @@ function Column({ x, lead }: { x: Any; lead: boolean }) {
         <D k="Margin / profit per sale" v={x.margin != null ? `${pct(x.margin)} · ${money(x.profit, x.currency)}` : "Unknown"} />
         <D k="Score" v={`${x.score} (${x.coverage ?? 0}% backed by data, ${x.confidence ?? "low"} confidence)`} />
       </dl>
-      <h3 className="mt-3 text-xs font-semibold text-emerald-700 uppercase dark:text-emerald-400">Supports ({x.supports.length})</h3>
+      <h3 className="mt-3 text-xs font-semibold text-emerald-700 dark:text-emerald-400">Supports ({x.supports.length})</h3>
       <ul className="list-disc pl-5 text-sm">{x.supports.slice(0, 5).map((i: Any, n: number) => <li key={n}>{i.type === "note" ? `“${i.text}” (${i.kind_label})` : `${i.why} · ${i.directness_label}`}</li>)}</ul>
-      <h3 className="mt-3 text-xs font-semibold text-red-700 uppercase dark:text-red-400">Speaks against ({x.conflicts.length + x.gates.filter((g: Any) => g.status === "fail").length})</h3>
+      <h3 className="mt-3 text-xs font-semibold text-red-700 dark:text-red-400">Speaks against ({x.conflicts.length + x.gates.filter((g: Any) => g.status === "fail").length})</h3>
       <ul className="list-disc pl-5 text-sm">{x.gates.filter((g: Any) => g.status === "fail").map((g: Any) => <li key={g.name}>{g.name}: {g.message}</li>)}
         {x.conflicts.slice(0, 5).map((i: Any, n: number) => <li key={n}>{i.type === "note" ? `“${i.text}”` : i.why}</li>)}</ul>
-      <h3 className="mt-3 text-xs font-semibold text-muted-foreground uppercase">Missing</h3>
+      <h3 className="mt-3 text-xs font-semibold text-muted-foreground">Missing</h3>
       <ul className="list-disc pl-5 text-sm">{x.missing.map((m: string) => <li key={m}>{m}</li>)}</ul>
       <p className="mt-3 text-sm"><span className="text-muted-foreground">Suggested by the rules: </span><span className="font-medium">{DECISION_LABEL[x.recommended.decision]}</span> · {x.recommended.why}</p>
       {!closed ? (

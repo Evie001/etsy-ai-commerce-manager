@@ -17,7 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Any, day, human, when } from "@/lib/api";
 
 const CUR: [string, string][] = [["USD", "USD"], ["EUR", "EUR"], ["GBP", "GBP"], ["MAD", "MAD"]];
-const TABS: [string, string][] = [["general", "Business"], ["business", "Business mode"], ["capital", "Capital policy"], ["preferences", "Preferences"], ["scoring", "Scoring"], ["ai", "AI providers"], ["prompts", "Prompts"], ["etsy", "Etsy"], ["suppliers", "Suppliers"], ["sources", "Data sources"], ["compliance", "Compliance"], ["account", "Account"]];
+const TABS: [string, string][] = [["general", "Business"], ["business", "Business mode"], ["capital", "Money limits"], ["preferences", "Preferences"], ["scoring", "Scoring"], ["ai", "AI providers"], ["prompts", "Prompts"], ["etsy", "Etsy"], ["suppliers", "Suppliers"], ["sources", "Data sources"], ["compliance", "Compliance"], ["account", "Account"]];
 
 export default function Settings() {
   const me = useMe();

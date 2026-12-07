@@ -65,11 +65,12 @@ test("the eight sections of the business", async () => {
     await expect(nav.getByRole("link", { name: l, exact: true })).toBeVisible();
   await nav.getByRole("link", { name: "Money", exact: true }).click();
   await expect(nav.getByRole("link", { name: "Costs & Free Mode" })).toBeVisible(); // sub-pages of the current section
-  await expect(page.getByRole("tab", { name: "Capital & budgets" })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByText("Planned capital")).toBeVisible(); // $100 is a plan until a deposit is recorded
+  await expect(page.getByRole("tab", { name: "Money position" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByText("None recorded. No starting amount is assumed.")).toBeVisible();
+  await expect(page.getByText(/Planned capital|Can spend \(practice\)/)).toHaveCount(0);
   await shot("40-finance-capital");
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^Good (morning|afternoon|evening)/);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await shot("39-command-center");
 });
 
@@ -125,7 +126,7 @@ test("create a print-on-demand product: everything is prepared automatically", a
 
 test("upload artwork and pictures: recognised and checked automatically", async () => {
   await page.getByRole("tab", { name: /3. Pictures & files/ }).click();
-  await expect(page.getByText("Still needed:")).toBeVisible();
+  await expect(page.getByText("Still needed:", { exact: true })).toBeVisible();
   await page.getByLabel("Choose files").setInputFiles([await picture("01-artwork.png", 3000, 3600, true), await picture("02-main.png", 2700, 2025, false),
     { name: "broken.png", mimeType: "image/png", buffer: Buffer.from("not an image") }]);
   await expect(page.getByText("Used as Production artwork")).toBeVisible({ timeout: 60_000 });
@@ -135,16 +136,50 @@ test("upload artwork and pictures: recognised and checked automatically", async 
   await shot("44-upload");
 });
 
+test("the proof desk on Home is decorative, with the picture in plain HTML", async () => {
+  const back = page.url();
+  await page.goto("/");
+  const desk = page.locator("[data-desk]");
+  // The desk only appears when today's task has a picture; whatever it shows, the picture is real HTML with a name.
+  if (await desk.count()) {
+    await expect(desk.getByRole("img").first()).toHaveAttribute("alt", /.+/);
+    const canvas = desk.locator("canvas");
+    if (await canvas.count()) await expect(canvas.first()).toHaveAttribute("aria-hidden", "true");
+  }
+  await expect(page.getByRole("region", { name: "Do this next" }).getByRole("heading", { level: 1 })).toBeVisible();
+  await page.goto(back);
+});
+
+test("make a listing picture on the 3D mockup bench", async () => {
+  const back = page.url();
+  await page.getByRole("link", { name: "Make pictures on the 3D bench" }).click();
+  await expect(page.getByRole("heading", { name: "Mockup bench", level: 1 })).toBeVisible();
+  await page.getByLabel("Lifestyle").check();
+  await page.getByLabel("In a frame").check();
+  const add = page.getByRole("button", { name: "Add to listing pictures" });
+  await expect(add).toBeEnabled({ timeout: 30_000 }); // the artwork has loaded into the scene
+  await shot("44b-mockup-bench");
+  await add.click();
+  await expect(page.getByText("Added to the listing pictures as a 3D render")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("Already in the listing")).toBeVisible();
+  await page.goto(back);
+  await expect(page.getByText(/3D render: Lifestyle, in a frame/).first()).toBeAttached();
+});
+
 test("preview, confirm and publish", async () => {
   await page.getByRole("tab", { name: /4. Listing preview/ }).click();
   await expect(page.getByText("Ready to publish").first()).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText("How it will look on Etsy")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Publish to Etsy" })).toBeDisabled(); // needs the owner's own words
+  // Proof sheet: each check sits in the margin beside the part of the listing it is about.
+  const checks = page.getByRole("complementary", { name: "Checks" });
+  await expect(checks.getByRole("region", { name: "Checks: Pictures" })).toBeVisible();
+  await expect(checks.getByRole("region", { name: "Checks: Price and profit" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Publish (practice)" })).toBeDisabled(); // needs the owner's own words
   await page.getByLabel("What did you decide or change yourself?").fill(CONTRIB);
   const ack = page.getByLabel("I have read these points");
   if (await ack.count()) await ack.check();
   await shot("45-preview");
-  await page.getByRole("button", { name: "Publish to Etsy" }).click();
+  await page.getByRole("button", { name: "Publish (practice)" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Publish" }).click();
   await expect(page.getByText("Practice mode: published on the local stand-in")).toBeVisible({ timeout: 60_000 });
   await shot("46-published");
@@ -168,7 +203,7 @@ test("a digital product: the real download file is made, then published", async 
   await page.getByLabel("What did you decide or change yourself?").fill(CONTRIB);
   const ack = page.getByLabel("I have read these points");
   if (await ack.count()) await ack.check();
-  await page.getByRole("button", { name: "Publish to Etsy" }).click();
+  await page.getByRole("button", { name: "Publish (practice)" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Publish" }).click();
   await expect(page.getByText("Practice mode: published on the local stand-in")).toBeVisible({ timeout: 60_000 });
 });
@@ -192,7 +227,7 @@ test("simple orders, setup wizard and phone layout", async () => {
 
 test("development mode and launch readiness", async () => {
   await page.goto("/");
-  await page.getByRole("button", { name: /^Practice · Development/ }).click();
+  await page.getByRole("button", { name: /^Practice · nothing real is sold or spent/ }).click();
   await expect(page.getByRole("dialog", { name: "Workspace" }).getByText("Real publishing, supplier orders and paid services are locked.")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("link", { name: /^Before launch/ })).toBeVisible();
@@ -213,7 +248,9 @@ test("development mode and launch readiness", async () => {
 test("costs and free mode: nothing costs money by default", async () => {
   await page.goto("/costs");
   await expect(page.getByText("Free Mode is on: no service charges this month")).toBeVisible();
-  await expect(page.getByRole("button", { name: /· Free$/ })).toBeVisible(); // Free Mode shown in the workspace menu
+  await page.getByRole("button", { name: /^Practice ·/ }).click(); // Free Mode is shown in the workspace menu
+  await expect(page.getByRole("dialog", { name: "Workspace" }).getByText("Anything that could cost money is blocked unless you allow it.")).toBeVisible();
+  await page.keyboard.press("Escape");
   const row = page.locator("li").filter({ hasText: "OpenAI API" });
   await expect(row.getByText("Known paid")).toBeVisible();
   await expect(page.getByText("Local AI on this computer")).toBeVisible();

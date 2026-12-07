@@ -2,13 +2,14 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { CircleAlert, FlaskConical, Info, Plus } from "lucide-react";
+import { ArrowRight, CircleAlert, FlaskConical, Info, Plus } from "lucide-react";
 import { useAct } from "@/components/act";
 import { Async, Empty, Field, Go, Page, Panel, Pick, Tag, type Tone, useApi, useTab } from "@/components/kit";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { More } from "@/components/friendly";
 import { SectionStatus, Signed, Stage } from "@/components/v2";
 import { Any, day, money, num, pct, when } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -26,12 +27,17 @@ export default function Performance() {
     <Page title="Results" sub="Your weekly review: which listing needs attention, what the figures say, and one thing to do next. No strong conclusion is drawn from too little data, and nothing here changes a listing or spends money.">
       <Async q={q} rows={4}>{(d) => (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Box label="Live products" v={num(d.summary.live)} />
-            <Box label="Orders (all time)" v={num(d.summary.orders)} />
-            <Box label="Running experiments" v={num(d.summary.running_experiments)} />
-            <Box label="Need more evidence" v={num(d.summary.need_evidence)} note={`Rule: ${d.thresholds.visits} visits and ${d.thresholds.days} days`} />
-          </div>
+          {/* Four counts as one ruled line of figures; with nothing live there is nothing to count, and the page says so once. */}
+          {d.summary.live || d.summary.orders || d.summary.running_experiments ? (
+            <dl className="grid grid-cols-2 divide-border/80 border-y border-border/80 lg:grid-cols-4 lg:divide-x">
+              <Box label="Live products" v={num(d.summary.live)} />
+              <Box label="Orders (all time)" v={num(d.summary.orders)} />
+              <Box label="Running experiments" v={num(d.summary.running_experiments)} />
+              <Box label="Need more evidence" v={num(d.summary.need_evidence)} note={`A listing needs ${d.thresholds.visits} visits and ${d.thresholds.days} days`} />
+            </dl>
+          ) : (
+            <p className="border-y border-border/80 py-4 text-[15px] text-pretty"><span className="font-semibold">Nothing is live yet.</span> <span className="text-muted-foreground">Results appear once a listing is on Etsy and has visits. A listing needs {d.thresholds.visits} visits and {d.thresholds.days} days before the review draws a conclusion.</span></p>
+          )}
           <Tabs value={tab} onValueChange={(v) => setTab(String(v))}>
             <div className="overflow-x-auto"><TabsList><TabsTrigger value="review">Weekly review</TabsTrigger><TabsTrigger value="products">Products</TabsTrigger><TabsTrigger value="experiments">Experiments</TabsTrigger><TabsTrigger value="decisions">Decision history</TabsTrigger></TabsList></div>
             <TabsContent value="review" className="mt-4"><Weekly plan={plan} /></TabsContent>
@@ -39,7 +45,7 @@ export default function Performance() {
             <TabsContent value="experiments" className="mt-4"><Experiments rows={d.experiments} products={d.products} draft={draft} clear={() => setDraft(null)} /></TabsContent>
             <TabsContent value="decisions" className="mt-4"><Decisions rows={d.decisions} /></TabsContent>
           </Tabs>
-          <ul className="space-y-1 text-xs text-muted-foreground">{d.notes.map((n: string) => <li key={n} className="flex gap-1.5"><Info className="mt-0.5 size-3 shrink-0" />{n}</li>)}</ul>
+          {d.notes.length > 0 && <More label="How to read these figures" open={false}><ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">{d.notes.map((n: string) => <li key={n}>{n}</li>)}</ul></More>}
         </>
       )}</Async>
       <SectionStatus section="performance" />
@@ -48,7 +54,7 @@ export default function Performance() {
 }
 
 function Box({ label, v, note }: { label: string; v: string; note?: string }) {
-  return <div className="rounded-xl border bg-card p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="text-lg font-semibold tabular-nums">{v}</p>{note && <p className="text-xs text-muted-foreground">{note}</p>}</div>;
+  return <div className="px-4 py-3 first:pl-0 max-lg:odd:pl-0"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="font-display text-3xl leading-tight font-extrabold tracking-[-0.02em] tabular-nums">{v}</dd>{note && <dd className="text-xs text-muted-foreground">{note}</dd>}</div>;
 }
 
 // ---- weekly review ---------------------------------------------------------------------------------------------------------
@@ -60,7 +66,7 @@ function Weekly({ plan }: { plan: (t: Any) => void }) {
         <p className="text-sm text-muted-foreground">Week of {day(r.period.from)} – {day(r.period.to)}, compared with {day(r.prior_period.from)} – {day(r.prior_period.to)}. Books: <Tag tone={r.books.status === "reconciled" ? "good" : "warn"}>{r.books.label}</Tag></p>
         {r.alerts.map((a: Any, i: number) => <Link key={i} href={a.href} role="alert" className="flex items-start gap-2 rounded-xl bg-red-600/10 px-4 py-3 text-sm text-red-900 hover:bg-red-600/15 dark:text-red-100"><CircleAlert className="mt-0.5 size-4 shrink-0 text-red-600" />{a.text}</Link>)}
         {r.lead ? <Lead x={r.lead} cur={r.currency} plan={plan} /> : r.items.length ? <p className="rounded-xl bg-emerald-600/5 p-4 text-sm">No listing needs attention this week. Keep entering your figures.</p>
-          : <Empty title="No live listing yet" action={<Link href="/shop" className={buttonVariants()}>Open My shop data</Link>}>Add your listing and its Shop Manager figures first.</Empty>}
+          : <p className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm"><span className="text-muted-foreground">To start the weekly review, add your listing and its Shop Manager figures.</span><Link href="/shop" className="ink-link font-medium">Open My shop data <ArrowRight className="inline size-3.5" aria-hidden /></Link></p>}
         {r.items.filter((x: Any) => x !== r.lead && x.product.id !== r.lead?.product.id).map((x: Any) => <Row key={x.product.id} x={x} cur={r.currency} plan={plan} />)}
         <ul className="space-y-1 text-xs text-muted-foreground">{r.notes.map((n: string) => <li key={n} className="flex gap-1.5"><Info className="mt-0.5 size-3 shrink-0" />{n}</li>)}</ul>
       </div>
@@ -78,7 +84,7 @@ function Lead({ x, cur, plan }: { x: Any; cur: string; plan: (t: Any) => void })
   const g = x.diagnosis;
   return (
     <section aria-label="Needs attention first" className={cn("rounded-2xl p-5 ring-1", g.urgent ? "bg-red-600/5 ring-red-600/30" : "bg-amber-500/8 ring-amber-600/30")}>
-      <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Needs attention first</p>
+      <p className="text-xs font-semibold text-muted-foreground">Needs attention first</p>
       <h2 className="mt-1 text-xl font-semibold"><Link href={`/products/${x.product.id}`} className="hover:text-primary">{x.product.name}</Link>: {g.title}</h2>
       <p className="mt-1 text-[15px]">{g.observation}</p>
       {g.hypotheses.length > 0 && <><p className="mt-2 text-xs font-medium text-muted-foreground">Possible causes (to test, not facts)</p><ul className="list-disc pl-5 text-sm">{g.hypotheses.map((h: string) => <li key={h}>{h}</li>)}</ul></>}

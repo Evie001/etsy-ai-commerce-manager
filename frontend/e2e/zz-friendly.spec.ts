@@ -24,11 +24,12 @@ test.beforeAll(async ({ browser }) => {
   await page.getByLabel("Email").fill("owner@example.com");
   await page.getByLabel("Password").fill(PW);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^Good (morning|afternoon|evening)/);
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible(); // signed in (the sign-in page has a heading too)
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   // These checks cover the advanced tools; the simplified workflow has its own file.
   await page.evaluate(() => fetch("/api/guide/experience", { method: "PUT", headers: { "Content-Type": "application/json", "X-CSRF-Token": document.cookie.match(/acm_csrf=([^;]+)/)?.[1] ?? "" }, body: JSON.stringify({ simple: false }) }));
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^Good (morning|afternoon|evening)/);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 });
 test.afterAll(() => expect(errors).toEqual([]));
 
@@ -108,12 +109,25 @@ test("a missing detail is explained with a way to fix it", async () => {
 
 test("home says what to do next", async () => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^Good (morning|afternoon|evening)/);
-  await expect(page.getByRole("region", { name: "Do this next" })).toBeVisible();
-  await page.getByText("Money details, budgets and activity").click(); // money details start closed
-  await expect(page.getByText("Available cash")).toBeVisible();
-  await expect(page.getByText("Money over 90 days").first()).toBeVisible();
+  // The next action is the page heading, set inside the "Do this next" sheet.
+  const next = page.getByRole("region", { name: "Do this next" });
+  await expect(next).toBeVisible();
+  await expect(next.getByRole("heading", { level: 1 })).toBeVisible();
+  await page.getByText("Money details and activity").click(); // money details start closed
+  await expect(page.getByText("Waiting for payout")).toBeVisible();
+  // No starting budget: Home shows recorded results, never an amount that "can be spent".
+  await expect(page.getByText(/Can spend|Spending limits/)).toHaveCount(0);
   await shot("35-home");
+});
+
+test("every money figure says how sure it is", async () => {
+  await page.goto("/");
+  await page.getByText("Money details and activity").click();
+  await expect(page.getByText("How sure a figure is:").first()).toBeVisible();
+  // Practice money is drawn as a practice figure and says so to screen readers too; nothing is styled as recorded by accident.
+  const spend = page.getByRole("link", { name: /Profit so far/ }).locator("[data-figure]");
+  await expect(spend).toHaveAttribute("data-figure", "practice");
+  await expect(spend).toContainText("(practice figure)");
 });
 
 test("search finds pages, tasks and products", async () => {
@@ -174,7 +188,14 @@ test("phone layout", async () => {
   }
   await page.goto("/");
   await expect(page.getByRole("navigation", { name: "Quick" }).getByRole("link", { name: "Products" })).toBeVisible();
+  const workflow = page.getByRole("navigation", { name: "Your workflow" });
+  await expect(workflow.getByRole("link")).toHaveCount(5);
+  await expect(workflow.locator('[aria-current="step"]')).toHaveCount(1);
+  const research = workflow.getByRole("link", { name: /^Research/ });
+  await expect(research).toBeVisible();
   await shot("37-phone-home");
+  await research.click();
+  await expect(page).toHaveURL(/\/research\/inbox$/);
   await page.goto("/create?manual=1");
   await expect(page.getByRole("heading", { name: "What would you like to sell?" })).toBeVisible();
   await shot("38-phone-create");

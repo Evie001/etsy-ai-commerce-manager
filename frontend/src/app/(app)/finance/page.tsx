@@ -25,10 +25,10 @@ export default function Finance() {
   const q = useApi(`/finance?start=${start}`);
   const { act } = useAct();
   return (
-    <Page title="Money" sub="What you have, what came in, what went out and your spending limits. Projections are always labelled." actions={<><Pick label="Period" className="w-36" value={days} onChange={setDays} options={[["7", "Last 7 days"], ["30", "Last 30 days"], ["90", "Last 90 days"], ["365", "Last year"]]} /><Button variant="outline" onClick={() => download(`/finance/export?start=${start}`, "ledger.csv")}><Download /> Export CSV</Button></>}>
+    <Page title="Money" sub="What came in, what went out and where the money is now, from what you recorded. Projections are always labelled." actions={<><Pick label="Period" className="w-36" value={days} onChange={setDays} options={[["7", "Last 7 days"], ["30", "Last 30 days"], ["90", "Last 90 days"], ["365", "Last year"]]} /><Button variant="outline" onClick={() => download(`/finance/export?start=${start}`, "ledger.csv")}><Download /> Export CSV</Button></>}>
       <MoneyHero />
       <Tabs value={tab} onValueChange={(v) => setTab(String(v))}>
-        <div className="overflow-x-auto"><TabsList><TabsTrigger value="capital">Capital & budgets</TabsTrigger><TabsTrigger value="pnl">Profit & loss</TabsTrigger><TabsTrigger value="cash">Cash flow</TabsTrigger><TabsTrigger value="scenarios">Scenarios</TabsTrigger><TabsTrigger value="sim">Price simulator</TabsTrigger><TabsTrigger value="ledger">Ledger</TabsTrigger><TabsTrigger value="statement">Etsy statement</TabsTrigger><TabsTrigger value="fees">Fees</TabsTrigger><TabsTrigger value="fx">Exchange rates</TabsTrigger></TabsList></div>
+        <div className="overflow-x-auto"><TabsList><TabsTrigger value="capital">Money position</TabsTrigger><TabsTrigger value="pnl">Profit & loss</TabsTrigger><TabsTrigger value="cash">Cash flow</TabsTrigger><TabsTrigger value="scenarios">Scenarios</TabsTrigger><TabsTrigger value="sim">Price simulator</TabsTrigger><TabsTrigger value="ledger">Ledger</TabsTrigger><TabsTrigger value="statement">Etsy statement</TabsTrigger><TabsTrigger value="fees">Fees</TabsTrigger><TabsTrigger value="fx">Exchange rates</TabsTrigger></TabsList></div>
         <TabsContent value="capital" className="mt-4"><CapitalTab /></TabsContent>
         <TabsContent value="scenarios" className="mt-4"><Scenarios /></TabsContent>
         <TabsContent value="pnl" className="mt-4"><Async q={q}>{(d) => {
@@ -47,7 +47,7 @@ export default function Finance() {
         <TabsContent value="cash" className="mt-4"><Async q={q}>{(d) => {
           const c = d.cash_flow, m = (v: Any) => money(v, c.currency);
           return <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4"><Stat label="Working capital entered" value={m(c.opening_balance)} href="/settings?tab=general" /><Stat label="Available now" value={m(c.available_capital)} note="After open supplier orders" /><Stat label="Outstanding payouts" value={m(c.outstanding_payouts)} nature={c.nature} /><Stat label="Lowest forecast" value={m(c.lowest_balance)} nature={c.nature} note={c.shortfall ? <span className="font-medium text-destructive">Below zero on {c.lowest_on}</span> : `On ${c.lowest_on}`} /></div>
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4"><Stat label="Cash today" value={m(c.opening_balance)} note="From your recorded figures" /><Stat label="Available now" value={m(c.available_capital)} note="After open supplier orders" /><Stat label="Outstanding payouts" value={m(c.outstanding_payouts)} nature={c.nature} /><Stat label="Lowest forecast" value={m(c.lowest_balance)} nature={c.nature} note={c.shortfall ? <span className="font-medium text-destructive">Below zero on {c.lowest_on}</span> : `On ${c.lowest_on}`} /></div>
             <Panel title="Forecast balance" actions={<Nature v={c.nature} />}><Chart label="Forecast balance" kind="area" zero data={c.series} x="date" fmt={m} series={[{ key: "balance", label: "Balance", color: 1 }]} /><ul className="mt-3 list-disc pl-4 text-xs text-muted-foreground">{c.assumptions.map((a: string) => <li key={a}>{a}</li>)}</ul></Panel>
           </div>;
         }}</Async></TabsContent>

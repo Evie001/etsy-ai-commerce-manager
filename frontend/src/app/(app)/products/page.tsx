@@ -44,7 +44,7 @@ export default function Products() {
                 {p.title && p.title !== p.name && <p className="line-clamp-1 text-xs text-muted-foreground">Listing: {p.title}</p>}
                 <p className="text-sm text-muted-foreground">{p.type_label} · {p.price ? money(p.price, p.currency) : "no price yet"}</p>
                 <div className="mt-auto flex flex-wrap items-center gap-3 pt-1">
-                  <Link href={href} className={buttonVariants({ size: "sm", variant: p.phase === "published" ? "outline" : "default" })}>{NEXT[p.phase] ?? "Continue product"} <ArrowRight /></Link>
+                  <Link href={href} className={buttonVariants({ size: "sm", variant: "outline" })}>{NEXT[p.phase] ?? "Continue product"} <ArrowRight /></Link>
                   {p.etsy_url && <a href={p.etsy_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-primary">View on Etsy <ExternalLink className="size-3" /></a>}
                 </div>
               </div>
