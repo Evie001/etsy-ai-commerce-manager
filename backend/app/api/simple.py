@@ -461,8 +461,7 @@ def setup(db: Db, user: Viewer):
         "preferences": pref.model_dump(mode="json"), "general": g.model_dump(mode="json"),
         "automation": {k: getattr(a, k) for k in ("mode", "opportunities_per_run", "max_order_cost", "daily_supplier_limit", "max_financial_exposure",
                                                   "ai_daily_limit", "ai_monthly_limit", "auto_prepare_fulfillment", "auto_submit_fulfillment", "auto_sync_tracking")},
-        "market_settings": m.model_dump(mode="json"), "fx_ready": guide.fx_ready(db),
-        "planned_capital": S.load(db, S.Capital).starting_capital})
+        "market_settings": m.model_dump(mode="json"), "fx_ready": guide.fx_ready(db)})
 
 
 class SetupIn(BaseModel):
@@ -482,7 +481,6 @@ class SetupIn(BaseModel):
     auto_prepare_fulfillment: bool | None = None
     auto_submit_fulfillment: bool | None = None
     auto_sync_tracking: bool | None = None
-    planned_capital: Decimal | None = Field(None, ge=0)  # the capital policy's starting capital: a plan, not a deposit
 
 
 @api.put("/setup")
@@ -492,13 +490,6 @@ def save_setup(body: SetupIn, db: Db, user: Operator):
     for k in ("business_models", "target_countries", "min_profit", "min_margin_percent"):
         if k in v:
             setattr(pref, k, [c.upper()[:2] for c in v[k]] if k == "target_countries" else v[k])
-    if "planned_capital" in v:
-        from ..services import capital
-        try:
-            cap = S.Capital.model_validate({**capital.policy(db).model_dump(), "starting_capital": v["planned_capital"]})
-        except Exception as e:
-            raise AppError("invalid_capital", "The planned capital must cover your reserve and budgets (Settings > Capital policy).") from e
-        S.save(db, cap)
     for k in ("reporting_currency", "payout_currency", "listing_currency"):
         if k in v:
             setattr(g, k, v[k])

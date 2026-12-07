@@ -51,9 +51,9 @@ def _business(db: Session, wf: Workflow) -> str:
     perf = learning.overview(db, wf.environment)["summary"]
     wf.result = {**wf.result, "capital": {k: str(pos[k]) for k in ("available_cash", "spendable", "reserve_minimum", "realized_profit", "currency")}
                  | {"capital_status": pos["capital_status"]}, "performance": perf}
-    return (f"{pos['spendable']} {pos['currency']} can be spent above your reserve of {pos['reserve_minimum']}"
-            f"{' (planned capital, no deposit recorded)' if pos['capital_status'] == 'planned' else ''}; "
-            f"{perf['live']} live products, {perf['orders']} orders so far")
+    money = (f"{pos['spendable']} {pos['currency']} can be spent above your reserve of {pos['reserve_minimum'] or 0}"
+             if pos["spendable"] is not None else f"No money limit set; {pos['realized_profit']} {pos['currency']} profit recorded")
+    return f"{money}; {perf['live']} live products, {perf['orders']} orders so far"
 
 
 def _review(db: Session, wf: Workflow) -> str:

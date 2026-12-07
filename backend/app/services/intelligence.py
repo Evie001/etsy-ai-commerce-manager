@@ -183,8 +183,8 @@ def features(db: Session) -> list[dict[str, str]]:
     real_statement = bool(db.scalar(select(StatementImport.id).where(StatementImport.environment == "live", StatementImport.status == "committed").limit(1)))
     real_traffic = bool(db.scalar(select(TrafficPeriod.id).where(TrafficPeriod.environment == "live").limit(1)))
     out = [
-        ("command", "Home", "Capital position and budgets", data(pos["capital_status"] == "recorded"),
-         "Practice workspace figures." if not live else "Record your capital deposit in Finance; until then the $100 is a plan." if pos["capital_status"] == "planned" else "From your ledger."),
+        ("command", "Home", "Money position", data(pos["capital_status"] == "recorded"),
+         "Practice workspace figures." if not live else "From your ledger; no starting amount is assumed."),
         ("command", "Home", "Recommended next actions", "functional", "Rules over your own data."),
         ("opportunities", "Ideas", "One-click discovery with capital checks", "partial",
          "Free sources only; exact Etsy volumes need Alura. Customer complaints are not collected (no permitted source)."),

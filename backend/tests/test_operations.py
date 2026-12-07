@@ -421,7 +421,8 @@ def test_spend_limits(client, db, live_order, field, value, code):
 @respx.mock
 def test_insufficient_capital(client, db, live_order):
     create, _ = printify_mocks()
-    # 1000 recorded (test deposit), 80 protected: an expense of 919.50 leaves 0.50 spendable
+    # 1000 recorded (test deposit), 80 protected by the owner: an expense of 919.50 leaves 0.50 spendable
+    S.save(db, S.Capital(reserve_minimum=D(80), software_budget=D(100)))
     finance.post(db, environment="live", category="other", amount=D("-919.50"), currency="USD", occurred_at=utcnow())
     db.commit()
     ok(client.post(f"/api/orders/{live_order.id}/prepare"))
@@ -496,7 +497,6 @@ def test_simulated_orders_stay_in_simulation(client, db, fx):
     d = ok(client.get("/api/dashboard"))
     assert d["environment"] == "simulation" and d["nature"] == "simulated" and d["current"]["orders"] == 6 and d["current"]["revenue"] > 0
     oid = ok(client.get("/api/orders"))[0]["id"]
-    ok(client.put("/api/capital/policy", json={"starting_capital": "500"}))
     ok(client.post(f"/api/orders/{oid}/prepare"))
     ok(client.post(f"/api/orders/{oid}/submit", json={"confirm": True}))
     assert ok(client.post(f"/api/orders/{oid}/tracking"))["status"] == "in_production"

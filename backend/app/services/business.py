@@ -10,7 +10,7 @@ latch and the per-action confirmations. While it is on:
 Read-only free integrations, local AI and the practice workspace keep working.
 
 Commercial Mode can only be switched on by the owner, after the readiness checks pass, the disclosed risks are
-acknowledged, the fees are reviewed and a real capital deposit is recorded. Switching it on publishes nothing and
+acknowledged and the fees are reviewed. No deposit or budget is required. Switching it on publishes nothing and
 spends nothing; every charge keeps its own confirmation. Returning to Development Mode is immediate and needs no checks.
 """
 from typing import Any
@@ -66,10 +66,8 @@ def technical_blockers(db: Session, report: dict[str, Any] | None = None) -> lis
 
 
 def activation_blockers(db: Session, report: dict[str, Any] | None = None) -> list[str]:
-    out = technical_blockers(db, report)
-    if not recorded_capital(db):
-        out.append("Record the real starting capital (Finance & Risk > Capital & budgets, in the real workspace)")
-    return out
+    """No deposit or budget is required: no starting amount is assumed. Each real charge still needs the owner's approval."""
+    return technical_blockers(db, report)
 
 
 def activate(db: Session, *, actor: str, phrase: str, acknowledged: list[str], fees_reviewed: bool) -> dict[str, Any]:

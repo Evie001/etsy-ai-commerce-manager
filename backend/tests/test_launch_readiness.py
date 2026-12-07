@@ -110,8 +110,9 @@ def test_development_mode_refuses_every_real_publication_and_spend(client, fresh
         assert not costs.allowed(fresh, key, authorized=True)[0], key
     with pytest.raises(Blocked):
         costs.gate_http("POST", "https://api.etsy.com/v3/application/shops/1/listings/2/ads")
-    # an experiment with a budget in the real workspace is refused without real money above the reserve
+    # an experiment with a budget in the real workspace is refused when it breaks a limit the owner set
     fresh.execute(delete(LedgerEntry))
+    S.save(fresh, S.Capital(reserve_minimum=Decimal(10)))
     fresh.commit()
     r = client.post("/api/experiments", json={"title": "Etsy Ads test", "hypothesis": "Paid ads bring the first sale", "budget": "5"})
     assert r.status_code == 409 and r.json()["error"]["code"] == "capital_policy", r.text

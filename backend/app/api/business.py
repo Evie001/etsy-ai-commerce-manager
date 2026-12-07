@@ -105,8 +105,9 @@ def withdrawal(body: Withdrawal, db: Db, user: Owner):
         raise AppError("confirm_required", "Confirm that this money has really been taken out of the business.")
     env = S.workspace(db)
     pos = capital.position(db, env)
-    if body.amount > pos["spendable"]:
-        raise AppError("below_reserve", f"Only {pos['spendable']} {pos['currency']} can leave the business without breaking your reserve.")
+    room = pos["spendable"] if pos["spendable"] is not None else max(pos["available_cash"], 0)  # never more than is there
+    if body.amount > room:
+        raise AppError("below_reserve", f"Only {room} {pos['currency']} can leave the business without breaking your reserve.")
     finance.post(db, environment=env, category="withdrawal", amount=-body.amount, currency=pos["currency"], occurred_at=utcnow(),
                  nature="actual" if env == "live" else "simulated", source="owner", description=body.note or "Owner withdrawal")
     audit(db, "capital", "withdrawal", actor=user.email, summary=f"{body.amount} {pos['currency']} withdrawn")

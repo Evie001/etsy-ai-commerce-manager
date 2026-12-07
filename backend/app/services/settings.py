@@ -110,17 +110,18 @@ class FreeMode(BaseModel):
 
 
 class Capital(BaseModel):
-    """Capital policy for a small, cautious start. Amounts are in the reporting currency.
+    """Money rules the owner chooses. Amounts are in the reporting currency.
 
-    The starting capital is a planned allocation until a capital deposit is recorded in the ledger.
+    Nothing is assumed: there is no starting budget, no protected reserve and no budget limit until the owner sets one.
+    Money figures come from what is recorded (sales, costs, deposits, withdrawals). A limit left empty means "no limit
+    set"; every real charge is still stopped by Development Mode, Free Mode and the owner's confirmation (guard.py).
     """
-    starting_capital: Decimal = Field(Decimal("100"), ge=0)
-    reserve_minimum: Decimal = Field(Decimal("80"), ge=0)
-    listing_budget: Decimal = Field(Decimal("5"), ge=0)
-    experiment_budget: Decimal = Field(Decimal("5"), ge=0)
-    contingency_budget: Decimal = Field(Decimal("10"), ge=0)
-    advertising_budget: Decimal = Field(Decimal("0"), ge=0)
-    software_budget: Decimal = Field(Decimal("0"), ge=0)
+    reserve_minimum: Decimal | None = Field(None, ge=0)
+    listing_budget: Decimal | None = Field(None, ge=0)
+    experiment_budget: Decimal | None = Field(None, ge=0)
+    contingency_budget: Decimal | None = Field(None, ge=0)
+    advertising_budget: Decimal | None = Field(None, ge=0)
+    software_budget: Decimal | None = Field(None, ge=0)
     min_margin_digital: Decimal = Field(Decimal("60"), ge=0, le=95)
     min_margin_pod: Decimal = Field(Decimal("25"), ge=0, le=95)
     min_contribution: Decimal = Field(Decimal("3"), ge=0)
@@ -128,14 +129,6 @@ class Capital(BaseModel):
     # Learning: no strong conclusion about a product before it has this much evidence.
     min_visits_for_decision: int = Field(100, ge=1, le=100000)
     min_days_for_decision: int = Field(30, ge=1, le=365)
-
-    @model_validator(mode="after")
-    def _fits(self):
-        planned = (self.reserve_minimum + self.listing_budget + self.experiment_budget + self.contingency_budget
-                   + self.advertising_budget + self.software_budget)
-        if planned > self.starting_capital:
-            raise ValueError(f"Reserve and budgets ({planned}) are more than the starting capital ({self.starting_capital})")
-        return self
 
 
 class Business(BaseModel):

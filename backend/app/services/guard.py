@@ -98,10 +98,10 @@ def check_supplier_budget(db: Session, environment: str, cost: Decimal) -> None:
         raise Blocked("max_exposure",
                       f"Open exposure would reach {exposure + cost:.2f}, above {a.max_financial_exposure:.2f}.")
     pos = capital.position(db, environment)
-    if cost > pos["spendable"]:
+    if pos["spendable"] is not None and cost > pos["spendable"]:
         raise Blocked("insufficient_capital",
-                      f"This order costs {cost:.2f} but only {pos['spendable']:.2f} {pos['currency']} is available above your protected "
-                      f"reserve of {pos['reserve_minimum']:.2f} (available cash {pos['available_cash']:.2f}).")
+                      f"This order costs {cost:.2f} but only {pos['spendable']:.2f} {pos['currency']} is available above your minimum "
+                      f"reserve of {pos['reserve_minimum'] or 0:.2f} (available cash {pos['available_cash']:.2f}).")
 
 
 # ---- idempotency ---------------------------------------------------------------------------------

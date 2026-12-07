@@ -8,27 +8,30 @@ from app.models import Decision, Experiment, ListingStat, Opportunity, Product, 
 from app.services import capital, finance, learning, lifecycle
 from app.services import settings as S
 
-from .conftest import CONTRIB
+from .conftest import CONTRIB, owner_limits
 from .test_simple import ok, photo, pick, prepared, upload
 
 D = Decimal
 
 
 # ---- capital ---------------------------------------------------------------------------------------
-def test_starting_capital_is_a_plan_until_a_deposit_is_recorded(client, db):
+def test_no_starting_budget_or_limit_is_assumed(client, db):
     p = ok(client.get("/api/capital"))
-    assert p["capital_status"] == "planned" and D(p["starting_capital"]) == 100
-    assert D(p["available_cash"]) == 100 and D(p["spendable"]) == 20  # 100 minus the 80 reserve
-    assert {b["key"]: D(b["limit"]) for b in p["budgets"]} == {"listing": 5, "experiment": 5, "advertising": 0, "software": 0, "contingency": 10}
-    assert any("simulated money" in a["text"] for a in p["alerts"])  # practice workspace: the plan is simulated money, labelled
+    assert p["capital_status"] == "none" and D(p["starting_capital"]) == 0 and "planned_capital" not in p
+    assert D(p["available_cash"]) == 0 and p["spendable"] is None and p["reserve_minimum"] is None and not p["cash_limited"]
+    assert {b["key"]: b["limit"] for b in p["budgets"]} == {k: None for k in ("listing", "experiment", "advertising", "software", "contingency")}
+    assert "starting_capital" not in p["policy"]
+    assert not p["alerts"]
+    assert capital.check_spend(db, S.workspace(db), "listing", D(500)) == []  # no limit set: nothing assumed, nothing refused here
     r = client.post("/api/capital/deposit", json={"amount": "100"})
     assert r.json()["error"]["code"] == "confirm_required"
     p = ok(client.post("/api/capital/deposit", json={"amount": "100", "confirm": True}))
-    assert p["capital_status"] == "recorded" and D(p["starting_capital"]) == 100
+    assert p["capital_status"] == "recorded" and D(p["starting_capital"]) == 100 and D(p["spendable"]) == 100
 
 
 def test_cash_position_separates_revenue_expenses_and_pending_payouts(client, db):
     env = S.workspace(db)
+    owner_limits(db, env)
     now = utcnow()
     finance.post(db, environment=env, category="revenue", amount=D(20), currency="USD", occurred_at=now)
     finance.post(db, environment=env, category="fee_listing", amount=D("-0.20"), currency="USD", occurred_at=now)
@@ -42,15 +45,18 @@ def test_cash_position_separates_revenue_expenses_and_pending_payouts(client, db
     assert p["reinvestable_profit"] == D("9.25")  # 50% of realized profit
 
 
-def test_policy_must_fit_the_starting_capital(client):
-    r = client.put("/api/capital/policy", json={"reserve_minimum": "99"})
-    assert r.status_code >= 400 and "more than the starting capital" in r.json()["error"]["message"]
-    saved = ok(client.put("/api/capital/policy", json={"listing_budget": "2", "reserve_minimum": "83"}))
-    assert D(saved["listing_budget"]) == 2 and D(saved["reserve_minimum"]) == 83
+def test_money_limits_are_optional_and_chosen_by_the_owner(client):
+    saved = ok(client.put("/api/capital/policy", json={"listing_budget": "2", "reserve_minimum": "500"}))
+    assert D(saved["listing_budget"]) == 2 and D(saved["reserve_minimum"]) == 500  # no starting amount to fit under
+    saved = ok(client.put("/api/capital/policy", json={"listing_budget": None, "reserve_minimum": None}))
+    assert saved["listing_budget"] is None and saved["reserve_minimum"] is None
+    r = client.put("/api/capital/policy", json={"listing_budget": "-1"})
+    assert r.json()["error"]["code"] == "invalid_policy"
 
 
 def test_spending_beyond_budget_or_reserve_is_refused(client, db):
     env = S.workspace(db)
+    owner_limits(db, env)
     assert capital.check_spend(db, env, "listing", D("0.20")) == []
     why = capital.check_spend(db, env, "listing", D(6))
     assert any("Listing fees" in w for w in why)
@@ -200,6 +206,7 @@ def test_experiment_records_baseline_and_conclusion(client, db, fx, simulated_ai
 
 
 def test_experiment_budget_respects_the_policy(client, db):
+    owner_limits(db, S.workspace(db))
     r = client.post("/api/experiments", json={"title": "Sample order", "hypothesis": "A sample proves the print quality", "budget": "30"})
     assert r.json()["error"]["code"] == "capital_policy"
     assert db.scalar(select(func.count()).select_from(Experiment)) == 0
