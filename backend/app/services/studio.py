@@ -161,7 +161,7 @@ def approved_version(db: Session, p: Product) -> DesignVersion | None:
 
 # ---- mockups & images ----------------------------------------------------------------------------
 IMAGE_KINDS = ("illustration", "flat", "closeup", "feature", "size_guide", "preview", "template_mockup",
-               "supplier_mockup", "photo", "personalization")
+               "supplier_mockup", "photo", "personalization", "render")
 
 
 def _next_rank(db: Session, p: Product) -> int:
@@ -231,14 +231,23 @@ def make_mockup(db: Session, p: Product, kind: str, params: dict[str, Any]) -> P
 
 
 def upload_image(db: Session, p: Product, data: bytes, kind: str, label: str, rights: bool, ai_used: bool) -> ProductImage:
-    if kind not in ("photo", "supplier_mockup", "template_mockup", "preview"):
-        raise AppError("bad_kind", "Uploads must be a photo, supplier mockup, template mockup or preview")
+    if kind not in ("photo", "supplier_mockup", "template_mockup", "preview", "render"):
+        raise AppError("bad_kind", "Uploads must be a photo, supplier mockup, template mockup, preview or 3D render")
     if kind == "photo" and ai_used:
         raise AppError("photo_not_ai", "An image made or altered with AI cannot be labelled as an unedited photo")
     if not rights:
         raise AppError("rights_required", "Confirm that you own this image or are licensed to use it commercially")
     mime, data = validate_upload_image(data)
     v = approved_version(db, p) if kind in ("supplier_mockup", "template_mockup") else None
+    if kind == "render":
+        # A 3D render made in the mockup bench shows the product's newest artwork, as the bench does: it is never a
+        # photograph, it says so in its label, and it inherits the artwork's AI and practice flags so disclosures and
+        # stale-mockup checks still apply.
+        v = db.scalar(select(DesignVersion).join(Design, Design.id == DesignVersion.design_id)
+                      .where(Design.product_id == p.id).order_by(DesignVersion.created_at.desc()).limit(1))
+        if v is None:
+            raise AppError("design_required", "Upload the product's artwork first: the 3D render shows it")
+        label = f"3D render: {label}" if label and not label.startswith("3D render") else label or "3D render"
     return add_image(db, p, data, kind, label or kind.replace("_", " ").title(), mime=mime, rights=rights,
                      ai_used=ai_used, version=v)
 

@@ -180,6 +180,21 @@ def test_photo_label_rules(client, fx):
     assert up(kind="photo").json()["error"]["code"] == "rights_required"
 
 
+def test_3d_render_is_labelled_and_tied_to_the_artwork(client, fx):
+    pid = new_product(client)
+    up = lambda **d: client.post(f"/api/products/{pid}/images", files={"file": ("r.png", png(2000, 2000), "image/png")}, data=d)  # noqa: E731
+    # A render shows the artwork, so there must be artwork first.
+    assert up(kind="render", label="Main", rights_confirmed="true").json()["error"]["code"] == "design_required"
+    full = make_listing_ready(client, pid)
+    r = ok(up(kind="render", label="Main", rights_confirmed="true"))
+    assert r["kind"] == "render" and r["label"] == "3D render: Main"
+    assert r["design_version_id"] == full["designs"][0]["approved_version_id"]
+    # Rendered pictures can be used in the listing but never count as a photo of the real item.
+    ok(client.patch(f"/api/images/{r['id']}", json={"status": "approved"}))
+    assert any(i["kind"] == "render" and i["status"] == "approved" for i in ok(client.get(f"/api/products/{pid}"))["images"])
+    assert up(kind="render", label="Main").json()["error"]["code"] == "rights_required"
+
+
 def test_stale_mockup_detected(client, fx):
     pid = new_product(client)
     full = make_listing_ready(client, pid)
