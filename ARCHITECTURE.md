@@ -63,9 +63,10 @@ Browser ── Next.js 16 (UI, same-origin /api proxy) ── FastAPI ── Pos
     outbound HTTP request passes `costs.gate_http` before it is sent. Scheduled jobs carry an "automatic" flag and can never use a paid
     operation. Unknown hosts are treated as paid.
 
-17. **Capital policy is one rule in one place.** `capital.check_spend` decides whether a planned expense respects the reserve and the
-    budgets. Opportunity gates, publishing and experiment budgets call it; the interface only explains it. The starting capital is a plan
-    until a deposit is recorded.
+17. **Money rules are one rule in one place.** `capital.check_spend` decides whether a planned expense respects the limits the owner
+    set (minimum reserve and per-kind limits). Opportunity gates, publishing and experiment budgets call it; the interface only explains
+    it. No starting budget, reserve or limit is assumed: an empty limit means "no limit", and money figures come only from recorded
+    entries. Real charges are still stopped by Development Mode, Free Mode and the owner's confirmation (`guard.py`).
 18. **One lifecycle, computed.** `services/lifecycle.py` maps opportunity and product states onto a single business lifecycle instead of
     adding a second state machine. Decisions are stored with their reason and evidence (`decisions`).
 19. **Features report their own status.** `intelligence.features` derives Fully functional / Connected to real data / Partially

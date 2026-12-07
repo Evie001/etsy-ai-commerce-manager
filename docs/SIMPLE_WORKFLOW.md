@@ -78,6 +78,23 @@ immediately; uncertain ones wait for the owner. Checks: format (content-sniffed)
 print-ready and is never enlarged automatically. WebP listing pictures are converted to JPEG for Etsy; the original stays stored. Social
 pictures are never sent to Etsy. AI-made pictures add the AI disclosure automatically.
 
+## Mockup bench (`/mockups`)
+
+Once a product has artwork, the bench shows it in 3D in the browser: as a printed sheet, a stack of pages, on a tablet or in a frame,
+on a choice of desk colours, from three camera positions that match Etsy's picture slots (main, lifestyle, close-up). **Add to listing
+pictures** saves the exact frame at 2667 × 2000 px as an image of kind `render`, labelled "3D render: …", approved straight away. A render
+is tied to the product's newest artwork version, inherits its AI and practice flags, and is never treated as a photo of the real item
+(the print-on-demand "no real photo or supplier mockup" review still applies). Everything runs locally: three.js is loaded only on this
+page, the lighting is generated in the browser (no downloaded lighting files) and the scene only redraws while something changes.
+
+## Look and feel
+
+The interface is a **proof room**: paper sheets on a blotter-blue board, ink for text, approval green for the way forward and proof red
+only for what blocks publishing. One typeface (Schibsted Grotesk). The listing preview is a proof sheet: each check is pinned to the part
+of the listing it is about (pictures, price, text, files, publishing), with a numbered mark on the listing and its fix in the margin.
+**Figure rule:** a recorded amount is solid ink, an estimate has a dashed outline, a practice figure is non-photo blue, an unknown one is a
+dash (`Figure` in `components/kit.tsx`).
+
 ## Readiness (`launch.readiness`)
 
 Recomputed on every view, writing nothing: emergency stop, live locks, shop, artwork, download files, listing pictures, supplier

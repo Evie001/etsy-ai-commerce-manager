@@ -62,5 +62,5 @@ Shown in the app under *Before launch*. Steps 1–7 cost nothing and send nothin
 
 ## Owner actions before activation
 
-Record the real starting capital (only when you decide to start), back up and verify a restore, confirm the fee rules, refresh the
+Back up and verify a restore, confirm the fee rules, refresh the
 exchange rate, connect the Etsy shop with a free developer key, run `scripts\verify.ps1`.

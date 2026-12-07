@@ -16,7 +16,7 @@
 ## Needs you
 
 - [ ] Your first real check (free): in the real workspace, My shop data → add one live listing, enter a week of Shop Manager figures, import your latest monthly statement and compare the profit page with Etsy line by line (see docs/FIRST_SHOP_SESSION.md)
-- [ ] Record your real capital deposit (Money → Capital & budgets) and review the capital policy
+- [ ] Optional: record money you put into the business (Money → Money position) and set any money limits you want (Settings → Money limits)
 
 - [ ] Install Docker Desktop (if wanted) and run `docker compose up -d --build`
 - [ ] Add an AI key; generate one real image and compare its logged cost with the provider's bill
