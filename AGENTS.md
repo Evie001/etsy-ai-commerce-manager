@@ -50,3 +50,17 @@ Browser tests: start the API on port 8000 and `npm run start` on 3000, then `npx
 - Every schema change needs an Alembic migration; `alembic check` must pass.
 - Keep UI text plain and non-technical: the owner is not a developer.
 - Add or update tests with every behaviour change; CI runs ruff, pytest, typecheck, lint, build and Playwright.
+
+## Agent skills
+
+### Issue tracker
+
+Track issues and specs in GitHub Issues. See `docs/agents/issue-tracker.md` when working with tickets.
+
+### Triage labels
+
+Apply the label for each triage role using `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+This repo uses a single-context layout. Before exploring the domain, follow `docs/agents/domain.md`.

@@ -268,13 +268,14 @@ def _filters(db: Session, o: Opportunity, pref: S.Preferences, margin: Decimal |
     pos = capital.position(db, o.environment)
     if o.business_model != "digital" and not upfront:
         gate("Capital policy", "review", "The supplier cost is unknown, so the money needed before the first payout is unknown")
-    elif upfront > pos["spendable"]:
+    elif pos["spendable"] is not None and upfront > pos["spendable"]:
         gate("Capital policy", "fail", f"Each order needs about {upfront} paid to the supplier before Etsy pays you, but only "
-             f"{pos['spendable']} {pos['currency']} is available above your reserve of {pos['reserve_minimum']}")
+             f"{pos['spendable']} {pos['currency']} is available above your reserve of {pos['reserve_minimum'] or 0}")
     elif why:
         gate("Capital policy", "review", "; ".join(why))
     else:
-        gate("Capital policy", "pass", f"Fits your capital policy: about {need['total']} {pos['currency']} needed before the first payout")
+        gate("Capital policy", "pass", f"About {need['total']} {pos['currency']} is needed before the first payout"
+             + ("; it fits your money limits" if pos["cash_limited"] else "; you have set no money limit"))
     from . import ideas
     eg = ideas.gate(db, o)
     gate("Evidence quality", eg["status"], eg["message"])

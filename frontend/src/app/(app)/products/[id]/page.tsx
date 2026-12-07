@@ -77,9 +77,9 @@ function NextStep({ p, go, digital, tab }: { p: Any; go: (t: string) => void; di
   if (p.stage === "published")
     return <section className="flex flex-wrap items-center gap-4 rounded-2xl border border-emerald-600/30 bg-emerald-600/8 p-5"><PartyPopper className="size-7 text-emerald-700 dark:text-emerald-300" /><div className="min-w-0 flex-1"><p className="text-lg font-semibold">{st.next}</p><p className="text-sm text-muted-foreground">{st.help}</p></div><Link href="/create" className={buttonVariants()}>Create another</Link></section>;
   return (
-    <section aria-label="Next step" className="rounded-2xl border border-primary/40 bg-primary/5 p-5">
+    <section aria-label="Next step" className="sheet border border-primary/35 p-5">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-        <div className="min-w-0 flex-1 basis-60"><p className="text-xs font-medium text-primary">Next step</p><p className="text-lg font-semibold text-pretty">{title}</p><p className="text-sm text-muted-foreground">{need === "files" ? "The app can build a planner or a budget workbook for you." : st.help}</p></div>
+        <div className="min-w-0 flex-1 basis-60"><p className="text-lg font-semibold text-pretty">Next: {title.charAt(0).toLowerCase() + title.slice(1)}</p><p className="text-sm text-muted-foreground">{need === "files" ? "The app can build a planner or a budget workbook for you." : st.help}</p></div>
         {canPrepare && <Go size="lg" run={() => act(`/products/${p.id}/prepare`, { body: {} }, { ok: "Ready for you to check" })}><Wand2 /> Prepare everything for me</Go>}
         {direct && !canPrepare && <Go size="lg" run={direct[1]}>{direct[0]}</Go>}
         {tab !== need ? <Button size="lg" variant={canPrepare || direct ? "outline" : "default"} onClick={() => go(need)}>{canPrepare ? "Do it myself" : direct ? "Look first" : "Take me there"} <ArrowRight /></Button> : !direct && !canPrepare && <span className="text-sm text-muted-foreground">You are in the right place. Continue below.</span>}

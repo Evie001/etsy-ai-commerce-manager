@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "broken-image",
+        "value": "*",
+        "files": [
+          "src/components/workspace.tsx"
+        ],
+        "createdAt": "2026-12-06T16:59:49.046Z",
+        "reason": "Claude, verified: <Img> (kit.tsx) is a wrapper that renders <img src={asset(id,w)}> only when an id exists, otherwise an icon; detector reads the component as a src-less img"
+      }
+    ]
+  }
+}

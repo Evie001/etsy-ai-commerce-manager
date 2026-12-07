@@ -40,7 +40,7 @@ from .platform import audit, get_credential, notify
 
 D = Decimal
 LISTING_KINDS = ("main", "mockup", "lifestyle", "closeup", "feature", "contents", "personalization", "variation", "size_guide",
-                 "illustration", "flat", "preview", "photo", "supplier_mockup", "template_mockup")
+                 "illustration", "flat", "preview", "photo", "supplier_mockup", "template_mockup", "render")
 CLOUD = ("anthropic", "openai", "gemini")
 
 

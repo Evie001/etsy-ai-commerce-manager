@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, Info, RefreshCw, Sparkles, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, CircleHelp, Info, RefreshCw, Sparkles, X } from "lucide-react";
 import { useAct } from "@/components/act";
 import { More } from "@/components/friendly";
 import { Async, Conf, Empty, Go, Page, Panel, Tag, useApi } from "@/components/kit";
@@ -33,9 +33,9 @@ function Board() {
   const q = useApi("/intel/opportunities", (d: Any) => (d?.workflow?.running ? 2500 : 0));
   const running = !!q.data?.workflow?.running;
   return (
-    <Page title="Ideas" sub="Product ideas backed by evidence and checked against your spending limits. Open one to see why it might work, why it might not, and what it would cost."
+    <Page title="Ideas" sub="Product ideas backed by evidence and checked against your recorded results. Open one to see why it might work, why it might not, and what it would cost."
       actions={<Link href="/research/inbox" className={buttonVariants({ variant: "outline" })}>Research Inbox: compare ideas for a buyer</Link>}>
-      <section className="flex flex-wrap items-center gap-4 rounded-2xl border border-primary/40 bg-primary/5 p-5">
+      <section className="sheet flex flex-wrap items-center gap-4 p-5">
         <div className="min-w-0 flex-1 basis-64">
           <h2 className="text-lg font-semibold">Find an idea</h2>
           <p className="text-sm text-muted-foreground">{q.data?.freshness?.age_hours != null ? (q.data.freshness.fresh ? `Market data is ${Math.round(q.data.freshness.age_hours)} hours old.` : "Market data is old and will be refreshed first.") : "No market data yet: it will be collected first."} Free sources only; nothing is bought or published.</p>
@@ -45,6 +45,10 @@ function Board() {
       </section>
       <Async q={q} rows={4}>{(d) => {
         const rows = d.items.filter((x: Any) => f === "all" ? true : f === "open" ? OPEN.includes(x.lifecycle.key) : x.lifecycle.key === f);
+        // A line that is the same on every idea is said once above the list, not repeated on each row.
+        const shared = (k: string) => rows.length > 1 && rows.every((x: Any) => x[k] && x[k] === rows[0][k]) ? rows[0][k] as string : null;
+        const sameAudience = shared("audience"), sameUnknown = shared("uncertainty");
+        const allPractice = rows.length > 1 && rows.every((x: Any) => x.provenance);
         return (
           <>
             {d.workflow && (d.workflow.running || d.workflow.status !== "succeeded") && <Progress wf={d.workflow} title="Opportunity discovery" />}
@@ -61,27 +65,36 @@ function Board() {
               })}
             </div>
             {rows.length === 0 ? <Empty icon={Sparkles} title="Nothing here">{f === "open" ? "Press Find an idea. Only ideas with supporting evidence are kept, and finding none is a valid answer." : "No idea in this state."}</Empty> : (
-              <ul className="divide-y divide-border/70 overflow-hidden rounded-3xl bg-card ring-1 ring-border/70">{rows.map((o: Any) => (
+              <div className="space-y-2">
+              {(sameAudience || sameUnknown || allPractice) && (
+                <p className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted-foreground">
+                  {allPractice && <span>Every idea below comes from <span className="text-foreground">practice sample data</span>, not the real market.</span>}
+                  {sameAudience && <span>Every idea below is for <span className="text-foreground">{sameAudience}</span>.</span>}
+                  {sameUnknown && <span className="inline-flex items-start gap-1.5"><CircleHelp aria-hidden className="mt-0.5 size-4 shrink-0" /><span>Biggest unknown for all of them: <span className="text-foreground">{sameUnknown}</span></span></span>}
+                </p>
+              )}
+              <ul className="sheet divide-y divide-border/70 overflow-hidden">{rows.map((o: Any) => (
                 <li key={o.id}>
-                  <button onClick={() => router.push(`/opportunities?open=${o.id}`)} className="grid w-full gap-4 p-5 text-left transition-colors hover:bg-muted/50 md:grid-cols-[4.5rem_minmax(0,1fr)_13rem]">
+                  <button onClick={() => router.push(`/opportunities?open=${o.id}`)} className="group grid w-full gap-x-6 gap-y-3 p-5 text-left transition-colors hover:bg-muted/50 md:grid-cols-[4.5rem_minmax(0,1fr)_13.5rem]">
                     <Artwork type={o.product_type} size="sm" ratio="aspect-square" className="hidden w-[4.5rem] md:flex" />
                     <span className="block min-w-0 space-y-1.5">
-                      <span className="flex flex-wrap items-center gap-1.5"><Stage s={o.lifecycle} /><Tag>{o.type}</Tag>{o.business_model === "digital" ? <Tag tone="good">Digital download</Tag> : <Tag tone="warn">You pay the supplier before Etsy pays you</Tag>}</span>
-                      <span className="block font-display text-xl leading-snug font-semibold text-pretty">{o.name}</span>
-                      {o.audience && <span className="block text-sm"><span className="text-muted-foreground">For </span>{o.audience}</span>}
-                      {o.reason && <span className="block text-sm"><span className="text-muted-foreground">Why look: </span>{o.reason} <NatureTag n={o.reason_nature} /></span>}
-                      <span className="flex items-start gap-1.5 text-sm text-amber-800 dark:text-amber-200"><span aria-hidden>◆</span><span><span className="font-medium">Biggest unknown: </span>{o.uncertainty}</span></span>
+                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground"><Stage s={o.lifecycle} /><span>{o.type} · {o.business_model === "digital" ? "Digital download" : "Made to order"}</span>{!allPractice && <Provenance p={o.provenance} />}</span>
+                      <span className="block font-display text-xl leading-snug font-bold tracking-[-0.01em] text-pretty">{o.name}</span>
+                      {o.audience && !sameAudience && <span className="block text-sm"><span className="text-muted-foreground">For </span>{o.audience}</span>}
+                      {o.reason && <span className="block max-w-prose text-sm"><span className="text-muted-foreground">Why look: </span>{o.reason} <NatureTag n={o.reason_nature} /></span>}
+                      {o.business_model !== "digital" && <span className="block text-sm text-amber-800 dark:text-amber-200">You pay the supplier before Etsy pays you.</span>}
+                      {o.uncertainty && !sameUnknown && <span className="flex items-start gap-1.5 text-sm text-muted-foreground"><CircleHelp aria-hidden className="mt-0.5 size-4 shrink-0" /><span><span className="font-medium text-foreground">Biggest unknown: </span>{o.uncertainty}</span></span>}
                     </span>
-                    <span className="flex flex-col gap-1.5 md:items-end md:text-right">
-                      <span className="text-xs text-muted-foreground">Profit per sale (estimate)</span>
-                      <span className="font-display text-2xl font-semibold tabular-nums">{o.profit != null ? <Signed v={o.profit} cur={o.currency} /> : "Unknown"}</span>
-                      <span className="text-xs text-muted-foreground">Margin {o.margin != null ? pct(o.margin) : "unknown"}</span>
-                      <span className="text-xs">{o.evidence_level}</span>
-                      <span className="flex flex-wrap gap-1 md:justify-end"><Conf v={o.confidence} /><Provenance p={o.provenance} /></span>
-                      <span className="mt-1 text-sm font-medium text-primary">Suggested: {DECISION_LABEL[o.recommended.decision]} →</span>
+                    <span className="grid content-start gap-1 border-border/70 max-md:border-t max-md:pt-3 md:justify-items-end md:text-right">
+                      <span className="text-xs text-muted-foreground">Profit per sale</span>
+                      <span className="font-display text-2xl leading-none font-bold">{o.profit != null ? <Signed v={o.profit} cur={o.currency} nature={o.provenance ? "simulated" : "estimated"} className="normal-nums" /> : "Unknown"}</span>
+                      <span className="text-xs text-muted-foreground">Margin {o.margin != null ? pct(o.margin) : "unknown"} · {o.confidence ? `${o.confidence} confidence` : "confidence unknown"}</span>
+                      <span className="text-xs text-muted-foreground">{o.evidence_level}</span>
+                      <span className="mt-2 inline-flex items-center gap-1 text-[13px] font-medium whitespace-nowrap text-primary">Suggested: {DECISION_LABEL[o.recommended.decision]} <ArrowRight aria-hidden className="size-3.5 shrink-0 transition-transform group-hover:translate-x-0.5" /></span>
                     </span>
                   </button>
                 </li>))}</ul>
+              </div>
             )}
             {d.limitations?.length > 0 && (
               <section aria-label="What could not be measured" className="rounded-xl border bg-card p-4 text-sm">
@@ -158,7 +171,7 @@ function DetailBody({ o }: { o: Any }) {
             <Row k="Selling price" f={F.price} v={F.price.value != null ? money(F.price.value, cur) : null} />
             <Row k="Production and shipping" f={F.costs} v={F.costs.value != null ? money(F.costs.value, cur) : null} />
             <Row k="Etsy fees" f={F.fees} v={F.fees.value != null ? money(F.fees.value, cur) : null} />
-            <Row k="Contribution" f={F.contribution} v={F.contribution.value != null ? <Signed v={F.contribution.value} cur={cur} /> : null} />
+            <Row k="Contribution" f={F.contribution} v={F.contribution.value != null ? <Signed v={F.contribution.value} cur={cur} nature={o.provenance ? "simulated" : "estimated"} /> : null} />
             <Row k="Contribution margin" f={F.margin} v={F.margin.value != null ? pct(F.margin.value) : null} />
             <Row k="Working capital before first payout" f={F.working_capital} v={money(o.working_capital.total, o.working_capital.currency)} />
           </dl>

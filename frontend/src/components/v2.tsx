@@ -3,7 +3,7 @@
 /** Shared pieces of the redesigned sections: honest feature status, information nature, lifecycle and money lines. */
 import { CircleCheck, CircleDashed, CircleHelp, FlaskConical, Hammer, PlugZap } from "lucide-react";
 import { More } from "@/components/friendly";
-import { Tag, type Tone, useApi } from "@/components/kit";
+import { Figure, Tag, type Tone, useApi } from "@/components/kit";
 import { Any, money } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -53,8 +53,10 @@ export function Stage({ s }: { s: Any }) {
   return <Tag tone={STAGE_TONE[s.key] ?? "mute"} title={s.meaning}>{s.label}</Tag>;
 }
 
-/** A money figure coloured by sign: profit green, loss red. */
-export function Signed({ v, cur, className }: { v: Any; cur: string; className?: string }) {
+/** A money figure coloured by sign: profit green, loss red. With a nature it follows the figure rule
+ *  (an estimate is outlined, a practice figure is blue, a missing one is a dash). */
+export function Signed({ v, cur, className, nature }: { v: Any; cur: string; className?: string; nature?: string | null }) {
+  if (nature) return <Figure v={v} cur={cur} nature={nature} signed className={className} />;
   const n = Number(v);
   return <span className={cn("tabular-nums", n > 0 && "text-emerald-700 dark:text-emerald-400", n < 0 && "text-red-700 dark:text-red-400", className)}>{money(v, cur)}</span>;
 }

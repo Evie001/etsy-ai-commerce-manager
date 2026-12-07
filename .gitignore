@@ -5,6 +5,7 @@
 node_modules/
 .next/
 .next-e2e/
+.next-preview/
 out/
 .venv/
 __pycache__/
@@ -29,3 +30,13 @@ verification/
 /04-closeup.png
 /remake/
 /output/
+
+# Local agent tooling and editor hooks (machine-specific paths, third-party skills)
+.agents/
+skills-lock.json
+.github/hooks/
+.impeccable/config.local.json
+**/.impeccable/hook.cache.json
+
+# Full-resolution review screenshots stay local (large); contact sheets are committed
+design-review/screenshots/

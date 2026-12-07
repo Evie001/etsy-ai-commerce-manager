@@ -67,7 +67,7 @@ test("first run creates the owner account", async () => {
   await page.getByLabel("Dirhams for one dollar").fill("10");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("1 USD = 10.00 MAD")).toBeVisible();
-  await page.getByLabel("Planned starting capital").fill("100");
+  await expect(page.getByLabel("Planned starting capital")).toHaveCount(0); // no starting budget is asked for
   await shot(page, "02b-welcome-money");
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("button", { name: /No AI for now/ })).toBeVisible();
@@ -75,10 +75,9 @@ test("first run creates the owner account", async () => {
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: /Take me to the home page/ }).click();
   // Home is the landing page, with one way in for a new shop.
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^Good (morning|afternoon|evening)/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Start your first product"); // Home leads with the next action, not a greeting
   await expect(page.getByRole("button", { name: "Find an idea" })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Practice ·/ })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Start your first product" })).toBeVisible();
   // The rest of this file exercises the advanced tools step by step.
   await csrfPost(page, "/api/guide/experience", { simple: false }, "PUT");
   await page.reload();
@@ -86,7 +85,7 @@ test("first run creates the owner account", async () => {
 });
 
 test("every page loads", async () => {
-  for (const [href, h] of [["/research", "Market Intelligence"], ["/opportunities", "Ideas"], ["/opportunities/manage", "Opportunity table"], ["/performance", "Results"], ["/settings/status", "System status"], ["/studio", "Design Studio"], ["/mockups", "Mockup Studio"], ["/pipeline", "Product Pipeline"], ["/listings", "Listings"], ["/suppliers", "Suppliers"], ["/orders", "Orders"], ["/customer-service", "Customer Service"], ["/marketing", "Marketing"], ["/finance", "Money"], ["/analyst", "AI Business Analyst"], ["/automations", "Automations"], ["/activity", "Activity Logs"], ["/settings", "Settings"]]) {
+  for (const [href, h] of [["/research", "Market Intelligence"], ["/opportunities", "Ideas"], ["/opportunities/manage", "Opportunity table"], ["/performance", "Results"], ["/settings/status", "System status"], ["/studio", "Design Studio"], ["/mockups", "Mockup bench"], ["/pipeline", "Product Pipeline"], ["/listings", "Listings"], ["/suppliers", "Suppliers"], ["/orders", "Orders"], ["/customer-service", "Customer Service"], ["/marketing", "Marketing"], ["/finance", "Money"], ["/analyst", "AI Business Analyst"], ["/automations", "Automations"], ["/activity", "Activity Logs"], ["/settings", "Settings"]]) {
     await page.goto(href);
     await expect(page.getByRole("heading", { name: h, level: 1 })).toBeVisible();
     await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
@@ -106,8 +105,9 @@ test("configure finance and AI", async () => {
   const tiers = Object.fromEntries(Object.entries(s.ai.tiers as Record<string, string[]>).map(([k, v]) => [k, v.filter((m) => !m.startsWith("ollama/"))]));
   await csrfPost(page, "/api/settings/ai", { tiers }, "PUT");
   const cap = await page.evaluate(() => fetch("/api/capital").then((r) => r.json()));
-  expect(Number(cap.planned_capital)).toBe(100); // saved by the guided setup as a plan, not a deposit
-  expect(cap.capital_status).toBe("planned");
+  expect(cap.planned_capital).toBeUndefined(); // no starting budget is assumed
+  expect(cap.capital_status).toBe("none");
+  expect(cap.spendable).toBeNull(); // no limit until the owner sets one
 });
 
 test("import research and view it", async () => {
@@ -258,10 +258,14 @@ test("analytics, automations and emergency stop", async () => {
   await shot(page, "19-activity");
 });
 
-test("dark mode and small screens have no horizontal overflow", async () => {
+test("the dark theme is the default and both themes fit on small screens", async () => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Toggle colour theme" }).click();
+  const theme = page.getByRole("button", { name: "Toggle colour theme" });
+  const root = page.locator("html");
+  await expect(root).toHaveClass(/\bdark\b/);
   await shot(page, "20-dark");
+  await theme.click();
+  await expect(root).toHaveClass(/\blight\b/);
   await page.setViewportSize({ width: 390, height: 844 });
   for (const href of ["/", "/research", "/opportunities", "/pipeline", "/orders", "/finance", "/automations", "/settings", "/listings", "/suppliers"]) {
     await page.goto(href);
@@ -272,6 +276,9 @@ test("dark mode and small screens have no horizontal overflow", async () => {
   await page.goto("/");
   await shot(page, "21-mobile");
   await page.getByRole("button", { name: "Open menu" }).click();
+  await theme.click();
+  await expect(root).toHaveClass(/\bdark\b/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings", exact: true })).toBeVisible();
 });
 

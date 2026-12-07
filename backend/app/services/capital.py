@@ -4,8 +4,10 @@ Every figure about how much money the business has, and every decision about whe
 here. `general.working_capital` no longer exists; the cash-flow forecast, supplier orders, publishing, experiments and
 the Command Center all read `position()` and spend through `reserve()` / `check_spend()`.
 
+Nothing is assumed: no starting budget, no reserve and no budget limit exist until the owner sets one. Every figure
+comes from what is recorded.
+
 Definitions (all in the reporting currency, Decimal throughout):
-  planned capital     the policy's starting capital; a plan, not money, until a deposit is recorded
   recorded deposits   ledger category `capital` (owner's money put in); never profit
   withdrawals         ledger category `withdrawal` (owner's money taken out); never an expense
   revenue / expenses  ledger P&L categories; payouts and capital movements are excluded
@@ -13,9 +15,10 @@ Definitions (all in the reporting currency, Decimal throughout):
   pending payouts     money from recent orders Etsy has not paid out; never spendable
   committed           supplier orders in progress + commitments in state committed/unknown
   reserved            commitments in state reserved (approved, not yet charged)
-  total capital       starting capital + realized profit - withdrawals
+  total capital       recorded deposits + realized profit - withdrawals
   available cash      total capital - pending payouts - committed - reserved
-  spendable           available cash above the protected reserve
+  spendable           available cash above the owner's minimum reserve; None (no cash limit) until the owner records
+                      money put in or sets a minimum reserve
 """
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
@@ -88,16 +91,17 @@ def budgets(db: Session, env: str, rows: list[LedgerEntry] | None = None, open_:
         if key == "software":
             spent += _ai_spend(db, env)
         held = sum((c.amount for c in open_ if c.budget == key), D0)
-        limit = getattr(pol, b["field"])
+        limit = getattr(pol, b["field"])  # None: the owner set no limit
         used = spent + held
-        out.append({"key": key, "label": b["label"], "limit": finance.q(limit), "spent": finance.q(spent), "held": finance.q(held),
-                    "used": finance.q(used), "remaining": finance.q(limit - used), "over": used > limit,
+        out.append({"key": key, "label": b["label"], "limit": None if limit is None else finance.q(limit), "spent": finance.q(spent),
+                    "held": finance.q(held), "used": finance.q(used), "remaining": None if limit is None else finance.q(limit - used),
+                    "over": limit is not None and used > limit,
                     "percent": None if not limit else float(round(used / limit * 100, 1))})
     return out
 
 
 def position(db: Session, env: str | None = None) -> dict[str, Any]:
-    """Where the money stands. Every figure says what it is; the starting capital says whether it is real."""
+    """Where the money stands, from recorded figures only. Every figure says what it is."""
     env = env or S.workspace(db)
     pol, g = policy(db), S.load(db, S.General)
     rows = _rows(db, env)
@@ -107,9 +111,7 @@ def position(db: Session, env: str | None = None) -> dict[str, Any]:
         by[r.category] += r.amount_base
     deposits, withdrawals = by["capital"], -by["withdrawal"]
     recorded = deposits != 0
-    # Planned capital is never money. In the real workspace only recorded deposits can be spent; the practice
-    # workspace uses the plan as simulated money so the whole lifecycle can be rehearsed.
-    starting = deposits if recorded else (pol.starting_capital if env == "simulation" else D0)
+    starting = deposits  # only money the owner recorded as put in; never an assumed budget
     revenue = sum((by[c] for c in finance.INCOME), D0)
     expenses = -sum((v for c, v in by.items() if c in (*finance.VARIABLE, *finance.FIXED) and v < 0), D0) + _ai_spend(db, env)
     refunds_etc = sum((v for c, v in by.items() if c in (*finance.VARIABLE, *finance.FIXED) and v > 0), D0)  # rare credits
@@ -123,19 +125,16 @@ def position(db: Session, env: str | None = None) -> dict[str, Any]:
     committed = supplier + held
     total = starting + realized - withdrawals
     available = total - pending - committed - reserved
-    spendable = max(D0, available - pol.reserve_minimum)
+    reserve_min = pol.reserve_minimum or D0
+    # A cash limit exists only when the owner recorded money put in or chose a minimum reserve; nothing is assumed.
+    cash_limited = recorded or pol.reserve_minimum is not None
+    spendable = max(D0, available - reserve_min) if cash_limited else None
     budget_rows = budgets(db, env, rows, open_)
     reinvestable = max(D0, realized) * pol.max_reinvest_percent / 100
-    reinvested = sum((max(D0, b["used"] - b["limit"]) for b in budget_rows), D0)
+    reinvested = sum((max(D0, b["used"] - b["limit"]) for b in budget_rows if b["limit"] is not None), D0)
     alerts = []
-    if not recorded and env == "live":
-        alerts.append({"level": "info", "text": f"Your planned capital of {finance.q(pol.starting_capital)} {g.reporting_currency} is not money yet: nothing "
-                       "can be spent in the real workspace until a deposit is recorded (after the readiness checks and the risk review)."})
-    elif not recorded:
-        alerts.append({"level": "info", "text": f"Practice workspace: your planned {finance.q(pol.starting_capital)} {g.reporting_currency} is simulated money for rehearsal. "
-                       "No real deposit is recorded and no real money is spent."})
-    if available < pol.reserve_minimum:
-        alerts.append({"level": "bad", "text": f"Available cash is below your minimum reserve of {finance.q(pol.reserve_minimum)}. "
+    if cash_limited and available < reserve_min:
+        alerts.append({"level": "bad", "text": f"Available cash is below your minimum reserve of {finance.q(reserve_min)}. "
                        "Nothing new should be spent until it recovers."})
     for b in budget_rows:
         if b["over"]:
@@ -146,23 +145,25 @@ def position(db: Session, env: str | None = None) -> dict[str, Any]:
         alerts.append({"level": "warn", "text": f"Realized loss so far: {finance.q(realized)} {g.reporting_currency}."})
     return {
         "environment": env, "currency": g.reporting_currency,
-        "capital_status": "recorded" if recorded else "planned",
-        "nature": "simulated" if env == "simulation" else ("actual" if recorded else "planned"),
-        "spendable_basis": "recorded deposits" if recorded else ("practice: planned capital used as simulated money" if env == "simulation" else "none: no deposit recorded"),
-        "starting_capital": finance.q(starting), "planned_capital": finance.q(pol.starting_capital),
+        "capital_status": "recorded" if recorded else "none",
+        "nature": "simulated" if env == "simulation" else "actual",
+        "cash_limited": cash_limited,
+        "spendable_basis": "recorded deposits" if recorded else ("your minimum reserve" if cash_limited else "no limit set"),
+        "starting_capital": finance.q(starting),
         "deposits": finance.q(deposits), "withdrawals": finance.q(withdrawals),
         "revenue": finance.q(revenue), "expenses": finance.q(expenses), "contribution": finance.q(contribution),
         "realized_profit": finance.q(realized), "pending_payouts": finance.q(pending),
         "committed": finance.q(committed), "committed_suppliers": finance.q(supplier), "reserved": finance.q(reserved),
         "total_capital": finance.q(total), "available_cash": finance.q(available),
-        "reserve_minimum": finance.q(pol.reserve_minimum), "spendable": finance.q(spendable),
+        "reserve_minimum": None if pol.reserve_minimum is None else finance.q(pol.reserve_minimum),
+        "spendable": None if spendable is None else finance.q(spendable),
         "reinvestable_profit": finance.q(max(D0, reinvestable - reinvested)), "reinvested": finance.q(reinvested),
         "budgets": budget_rows, "alerts": alerts,
         "commitments": [commitment_view(c) for c in open_],
         "explain": {
             "available_cash": "Total capital minus Etsy payouts not received yet, money committed to suppliers or charges in progress, and money reserved for approved charges. Calculated from your ledger, not read from a bank.",
             "realized_profit": "Recorded revenue minus recorded expenses (fees, suppliers, refunds, software, AI). Capital deposits, withdrawals and payouts are never profit.",
-            "spendable": "Available cash above your minimum reserve: the most any new expense may use.",
+            "spendable": "Available cash above your minimum reserve: the most any new expense may use. No limit applies until you record money put in or set a minimum reserve.",
             "pending_payouts": "Money from recent orders that Etsy has not paid out yet. Not spendable."},
     }
 
@@ -182,18 +183,18 @@ def check_spend(db: Session, env: str, budget: str, amount: Decimal, pos: dict[s
         b = next((x for x in pos["budgets"] if x["key"] == budget), None)
         if b is None:
             raise AppError("bad_budget", f"Unknown budget {budget}")
-        room = b["remaining"] + pos["reinvestable_profit"]
-        if amount > room:
+        room = None if b["remaining"] is None else b["remaining"] + pos["reinvestable_profit"]
+        if room is not None and amount > room:
             out.append(f"{b['label']}: {finance.q(amount)} needed but only {finance.q(max(room, D0))} {pos['currency']} is left in the budget"
                        + (" including reinvestable profit" if pos["reinvestable_profit"] else ""))
-    if amount > pos["spendable"]:
-        out.append(f"It would take available cash ({pos['available_cash']}) below your minimum reserve of {pos['reserve_minimum']} {pos['currency']}")
+    if pos["spendable"] is not None and amount > pos["spendable"]:
+        out.append(f"It would take available cash ({pos['available_cash']}) below your minimum reserve of {pos['reserve_minimum'] or D0} {pos['currency']}")
     return out
 
 
 def _blocked(what: str, why: list[str]) -> Blocked:
-    return Blocked("capital_policy", f"{what} is blocked by your capital policy: " + "; ".join(why)
-                   + ". Change the limits in Settings > Capital policy if you really mean to spend more.", {"reasons": why})
+    return Blocked("capital_policy", f"{what} is blocked by your money limits: " + "; ".join(why)
+                   + ". Change the limits in Settings > Money limits if you really mean to spend more.", {"reasons": why})
 
 
 def require_spend(db: Session, env: str, budget: str, amount: Decimal, what: str) -> None:
@@ -273,20 +274,19 @@ def margin_floor(db: Session, business_model: str) -> Decimal:
 
 
 def series(db: Session, env: str, days: int = 90) -> list[dict[str, Any]]:
-    """Capital over time: starting capital plus realized results, minus withdrawals, day by day. Pending payouts are not added."""
-    recorded = any(r.category == "capital" for r in _rows(db, env))
+    """Money over time: recorded deposits plus realized results, minus withdrawals, day by day. Pending payouts are not added."""
     now = utcnow()
     start = now - timedelta(days=days - 1)
     before = D0
     by_day: dict[str, Decimal] = defaultdict(lambda: D0)
     for r in _rows(db, env):
-        if r.category == "payout" or (r.category == "capital" and not recorded):
+        if r.category == "payout":
             continue
         if r.occurred_at < start:
             before += r.amount_base
         else:
             by_day[r.occurred_at.date().isoformat()] += r.amount_base
-    bal = (D0 if recorded or env != "simulation" else policy(db).starting_capital) + before
+    bal = before
     out = []
     for i in range(days):
         d = (start + timedelta(days=i)).date().isoformat()

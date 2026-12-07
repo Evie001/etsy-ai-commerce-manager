@@ -59,10 +59,10 @@ def clean(schema, monkeypatch, request):
         # test_free_mode.py and test_v3.py switch back to Development Mode to test that lock.
         S.save(s, S.Business(mode="commercial"))
         # ...and, for the same reason, with a recorded test deposit and room in the software budget: paid AI and data are real
-        # money in every workspace and are checked against the real workspace's capital. The V2/V3 suites test that lock and
-        # start from the true defaults instead (planned capital only, nothing spendable in the real workspace).
+        # money in every workspace and are checked against the real workspace's money. The V2/V3 suites test the money rules
+        # and start from the true defaults instead (nothing recorded, no limit set).
         if request.module.__name__.rsplit(".", 1)[-1] not in ("test_v2", "test_v3"):
-            S.save(s, S.Capital(starting_capital=Decimal(1000), software_budget=Decimal(100)))
+            S.save(s, S.Capital(software_budget=Decimal(100)))
             s.commit()
             seed_capital(s)
         s.commit()
@@ -112,6 +112,19 @@ def seed_capital(db, amount=1000):
     """A recorded test deposit in the real workspace (test database only)."""
     finance.post(db, environment="live", category="capital", amount=Decimal(amount), currency="USD", occurred_at=utcnow(),
                  source="test", description="test deposit")
+    db.commit()
+
+
+OWNER_LIMITS = {"reserve_minimum": Decimal(80), "listing_budget": Decimal(5), "experiment_budget": Decimal(5),
+                "contingency_budget": Decimal(10), "advertising_budget": Decimal(0), "software_budget": Decimal(0)}
+
+
+def owner_limits(db, env="simulation", deposit=100, **limits):
+    """An owner who recorded money put in and chose a reserve and budgets. Nothing like this exists by default."""
+    if deposit:
+        finance.post(db, environment=env, category="capital", amount=Decimal(deposit), currency="USD", occurred_at=utcnow(),
+                     nature="actual" if env == "live" else "simulated", source="test", description="test deposit")
+    S.save(db, S.Capital(**{**OWNER_LIMITS, **limits}))
     db.commit()
 
 

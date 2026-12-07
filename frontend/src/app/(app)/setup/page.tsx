@@ -32,7 +32,7 @@ function Wizard({ d }: { d: Any }) {
   const p = d.preferences, g = d.general, a = d.automation, m = d.market_settings;
   const [f, setF] = useState<Any>({
     business_models: p.business_models, target_countries: p.target_countries.join(", "), reporting_currency: g.reporting_currency, payout_currency: g.payout_currency,
-    listing_currency: g.listing_currency, planned_capital: d.planned_capital, min_profit: p.min_profit, min_margin_percent: p.min_margin_percent, max_order_cost: a.max_order_cost,
+    listing_currency: g.listing_currency, min_profit: p.min_profit, min_margin_percent: p.min_margin_percent, max_order_cost: a.max_order_cost,
     daily_supplier_limit: a.daily_supplier_limit, ai_monthly_limit: a.ai_monthly_limit, opportunities_per_run: a.opportunities_per_run,
     research_schedule: m.schedule_enabled ? (m.every_hours >= 168 ? "weekly" : "daily") : "off", stale_after_hours: m.stale_after_hours,
     auto_prepare_fulfillment: a.auto_prepare_fulfillment, auto_submit_fulfillment: a.auto_submit_fulfillment, auto_sync_tracking: a.auto_sync_tracking,
@@ -65,7 +65,6 @@ function Wizard({ d }: { d: Any }) {
           <div><p className="text-sm font-medium">What you sell</p><div className="mt-1 flex flex-wrap gap-4"><Check checked={f.business_models.includes("pod")} onChange={model("pod")}>Print on demand</Check><Check checked={f.business_models.includes("digital")} onChange={model("digital")}>Digital downloads</Check><Check checked={f.business_models.includes("craft_supply")} onChange={model("craft_supply")}>Craft supplies</Check></div></div>
           <Field label="Countries you sell to" hint="Two-letter codes, for example US, GB, DE"><Input value={f.target_countries} onChange={set("target_countries")} /></Field>
           <div className="grid gap-3 sm:grid-cols-3"><Field label="Listing currency"><Pick value={f.listing_currency} onChange={set("listing_currency")} options={CUR} /></Field><Field label="Reporting currency"><Pick value={f.reporting_currency} onChange={set("reporting_currency")} options={CUR} /></Field><Field label="Payout currency"><Pick value={f.payout_currency} onChange={set("payout_currency")} options={CUR} /></Field></div>
-          <Field label={`Planned starting capital (${f.reporting_currency})`} hint="A plan, not a deposit. Reserve and budgets are in Settings > Capital policy."><Input inputMode="decimal" value={f.planned_capital} onChange={set("planned_capital")} /></Field>
         </div>{nav}</Panel>}
       {at === 5 && <Panel title="Profit and spending limits" sub="Ideas below your minimums are never recommended. Spending stops at your limits.">
         <div className="grid gap-3 sm:grid-cols-2">

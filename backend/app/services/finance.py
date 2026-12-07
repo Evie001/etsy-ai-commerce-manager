@@ -426,4 +426,4 @@ def cash_flow(db: Session, env: str, days: int = 30) -> dict[str, Any]:
         "assumptions": ["Open orders are paid for today; small deposits carry the recorded deposit fee",
                         f"Payouts arrive {g.payout_delay_days} days after the order",
                         "Daily projections repeat the last 30 days' average",
-                        "Opening balance is today's available cash from your capital position" + (" (planned capital: no deposit recorded)" if pos["capital_status"] == "planned" else "")]}
+                        "Opening balance is today's available cash from your recorded figures" + ("" if pos["capital_status"] == "recorded" else " (no money put in is recorded)")]}

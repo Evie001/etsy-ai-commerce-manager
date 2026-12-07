@@ -74,7 +74,7 @@ test.beforeAll(async ({ browser }) => {
   await page.getByLabel("Password").fill("correct horse battery");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).not.toHaveURL(/login/);
-  // a digital-only shop, as planned for the first $100 (supplier checks then do not apply)
+  // a digital-only shop (supplier checks then do not apply)
   expect((await call("/api/settings/preferences", { business_models: ["digital"] }, "PUT")).status).toBe(200);
   expect((await call("/api/guide/experience", { simple: true, onboarded: true }, "PUT")).status).toBe(200);
   // Etsy's processing fee has a fixed part in dirhams: profit needs an exchange rate (Money > Exchange rates). A test value.
@@ -259,7 +259,7 @@ test("launch readiness: practice stays practice, owner steps are named", async (
   await expect(etsyLive.getByText("Deferred production verification")).toBeVisible();
   await expect(page.locator("li").filter({ hasText: "Real supplier product and order" }).getByText("Not applicable")).toBeVisible();
   await expect(page.getByRole("heading", { name: "The smallest real check, when you choose to launch" })).toBeVisible();
-  await expect(page.locator("li").filter({ hasText: "Real starting capital recorded" }).getByText("Requires owner action")).toBeVisible();
+  await expect(page.locator("li").filter({ hasText: "Money put in recorded (optional)" }).getByText("Requires owner action")).toBeVisible();
   await shot("67-readiness");
   const r = (await call("/api/readiness", undefined, "GET")).body;
   const flat = r.categories.flatMap((c: { items: unknown[] }) => c.items) as { key: string; status: string; evidence_kind: { kind: string } }[];

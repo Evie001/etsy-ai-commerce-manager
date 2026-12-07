@@ -11,7 +11,7 @@ from app.models import AuditLog, Commitment, LedgerEntry, Listing, Workflow, utc
 from app.services import business, capital, costs, finance, guard, readiness
 from app.services import settings as S
 
-from .conftest import CONTRIB, set_live
+from .conftest import CONTRIB, owner_limits, set_live
 from .test_security import _login
 from .test_simple import ok, photo, prepared, upload
 
@@ -100,7 +100,7 @@ def test_commercial_mode_stays_locked_until_every_condition(client, dev):
     assert S.load(dev, S.Business).mode == "development"
 
 
-def test_activation_needs_risks_and_capital_then_lock_is_immediate(client, dev, monkeypatch):
+def test_activation_needs_risks_and_fees_but_no_deposit_then_lock_is_immediate(client, dev, monkeypatch):
     real = readiness.report
 
     def all_passed(db):
@@ -112,9 +112,7 @@ def test_activation_needs_risks_and_capital_then_lock_is_immediate(client, dev, 
         return r
     monkeypatch.setattr(readiness, "report", all_passed)
     body = {"phrase": "ACTIVATE COMMERCIAL MODE", "fees_reviewed": True, "acknowledged": []}
-    assert client.post("/api/business/activate", json=body).json()["error"]["code"] == "not_ready"  # no real deposit yet
-    _post(dev, "live", "capital", "100")
-    dev.commit()
+    assert not business.recorded_capital(dev)  # no deposit and no starting amount are required
     assert client.post("/api/business/activate", json=body).json()["error"]["code"] == "risks_not_acknowledged"
     risks = [x["key"] for x in ok(client.get("/api/business"))["risks"]]
     assert risks
@@ -160,6 +158,7 @@ def test_pending_payouts_are_never_spendable(client, db, fx):
 # ---- reservations ----------------------------------------------------------------------------------
 def test_reservation_is_idempotent_and_counts_against_the_budget(db):
     env = "simulation"
+    owner_limits(db, env)
     a = capital.reserve(db, env, key="k1", budget="listing", amount=D("0.20"), operation="etsy.publish", what="fee", actor="t")
     b = capital.reserve(db, env, key="k1", budget="listing", amount=D("0.20"), operation="etsy.publish", what="fee", actor="t")
     db.commit()
@@ -176,6 +175,7 @@ def test_reservation_is_idempotent_and_counts_against_the_budget(db):
 
 
 def test_reserve_is_never_spent(db):
+    owner_limits(db)
     with pytest.raises(Blocked):
         capital.reserve(db, "simulation", key="big", budget="", amount=D(21), operation="supplier.submit_order", what="order", actor="t")
 
@@ -260,6 +260,8 @@ def test_experiment_budget_is_held_then_released(client, db):
 
 
 def test_withdrawal_cannot_break_the_reserve(client, db):
+    assert client.post("/api/capital/withdrawal", json={"amount": "1", "confirm": True}).json()["error"]["code"] == "below_reserve"  # nothing is there
+    owner_limits(db)
     assert client.post("/api/capital/withdrawal", json={"amount": "25", "confirm": True}).json()["error"]["code"] == "below_reserve"
     p = ok(client.post("/api/capital/withdrawal", json={"amount": "5", "confirm": True}))
     assert D(p["withdrawals"]) == 5 and D(p["expenses"]) == 0 and D(p["total_capital"]) == 95
@@ -288,9 +290,10 @@ def test_viewer_cannot_spend_ai_capacity(client):
 
 
 def test_supplier_order_respects_the_reserve(db):
+    owner_limits(db)
     with pytest.raises(Blocked) as e:
         guard.check_supplier_budget(db, "simulation", D(25))
-    assert e.value.code == "insufficient_capital" and "protected reserve" in e.value.message
+    assert e.value.code == "insufficient_capital" and "minimum reserve" in e.value.message
 
 
 def test_business_status_reports_mode(client, dev):
@@ -299,15 +302,19 @@ def test_business_status_reports_mode(client, dev):
 
 
 # ---- owner review follow-up: sequence, planned capital, stress ----------------------------------------
-def test_planned_capital_is_never_spendable_in_the_real_workspace(client, dev):
+def test_no_budget_is_assumed_in_the_real_workspace(client, dev):
     g = S.load(dev, S.General)
     g.workspace = "live"
     S.save(dev, g)
     dev.commit()
     p = capital.position(dev, "live")
-    assert p["planned_capital"] == D(100)  # the plan is shown...
-    assert p["starting_capital"] == 0 and p["available_cash"] == 0 and p["spendable"] == 0  # ...but it is not money
-    assert p["spendable_basis"].startswith("none")
+    assert "planned_capital" not in p and p["starting_capital"] == 0 and p["available_cash"] == 0
+    assert p["spendable"] is None and p["spendable_basis"] == "no limit set"
+    assert capital.check_spend(dev, "live", "listing", D("0.20")) == []  # money rules add no assumed limit...
+    with pytest.raises(Blocked) as e:  # ...and Development Mode still blocks every real charge
+        guard.authorize(dev, "etsy.publish", environment="live", actor="owner@example.com")
+    assert e.value.code == "development_mode"
+    owner_limits(dev, "live", deposit=0, reserve_minimum=D(10))  # a reserve the owner chose, with nothing recorded
     with pytest.raises(Blocked):
         capital.reserve(dev, "live", key="x", budget="listing", amount=D("0.20"), operation="etsy.publish", what="fee", actor="t")
     with pytest.raises(Blocked):
@@ -326,14 +333,11 @@ def test_real_deposit_only_after_the_readiness_checks(client, dev):
 
 def test_paid_ai_and_paid_data_pass_through_the_capital_authority(client, db, monkeypatch):
     from app.services.ai import router
-    with pytest.raises(Blocked) as e:  # commercial mode, Free Mode off, but no real money recorded
+    owner_limits(db, "live", deposit=1000, software_budget=D(0))
+    with pytest.raises(Blocked) as e:  # commercial mode, Free Mode off, money recorded, but the owner set the software budget to 0
         router._reserve(db, D("0.05"), agent="t", task="t", provider="anthropic", model="m", prompt_version=1, input_tokens=1)
     assert e.value.code == "capital_policy"
-    from .conftest import seed_capital
-    seed_capital(db)
-    with pytest.raises(Blocked):  # money recorded, but the software budget is 0 by default
-        router._reserve(db, D("0.05"), agent="t", task="t", provider="anthropic", model="m", prompt_version=1, input_tokens=1)
-    S.save(db, S.Capital(starting_capital=D(1000), software_budget=D(10)))
+    S.save(db, S.Capital(software_budget=D(10)))
     db.commit()
     row = router._reserve(db, D("0.05"), agent="t", task="t", provider="anthropic", model="m", prompt_version=1, input_tokens=1)
     assert row.status == "reserved"
@@ -394,8 +398,7 @@ def test_scheduled_work_can_never_spend_in_development(dev):
 
 def test_mixed_concurrent_spending_never_breaks_the_reserve(db):
     """Eight requests across budgets and the reserve at once: holds never exceed the 20 spendable above the 80 reserve."""
-    S.save(db, S.Capital(starting_capital=D(100), listing_budget=D(5), experiment_budget=D(5), contingency_budget=D(10)))
-    db.commit()
+    owner_limits(db)
 
     def take(i: int):
         with SessionLocal() as s:

@@ -25,7 +25,7 @@ export default function Listings() {
   const data = useApi(`/listings${st ? `?status=${st}` : ""}`);
   return (
     <Page title="Listings" sub={me.business_mode === "commercial"
-      ? "How each product will look on Etsy. Publishing always waits for your confirmation and must fit your listing budget."
+      ? "How each product will look on Etsy. Publishing always waits for your confirmation and must fit any limit you set."
       : "How each product will look on Etsy. In Development Mode real publishing is locked; you can still check and preview every listing."}
       actions={<Button variant="outline" onClick={() => download("/listings/export.csv", "listings.csv")}><Download /> Export CSV</Button>}>
       <div className="flex flex-wrap items-center gap-2">

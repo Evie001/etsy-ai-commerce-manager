@@ -8,7 +8,7 @@ import { AlertTriangle, ArrowDown, ArrowDownRight, ArrowUp, ArrowUpRight, Ban, C
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Any, api, asset, human } from "@/lib/api";
+import { Any, api, asset, human, money } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 export function useApi<T = Any>(path: string | null, refetch?: number | ((data: T | undefined) => number)) {
@@ -23,11 +23,11 @@ export function useTab(fallback: string): [string, (v: string) => void] {
 
 export function Page({ title, sub, actions, children }: { title: React.ReactNode; sub?: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div className="mx-auto w-full max-w-7xl space-y-6 px-4 pt-3 pb-8 md:px-8 md:pt-4">
-      <header className="flex flex-wrap items-end justify-between gap-3">
+    <div className="mx-auto w-full max-w-7xl space-y-6 px-4 pt-6 pb-10 md:px-8 md:pt-9 xl:px-10">
+      <header className="flex flex-wrap items-end justify-between gap-3 border-b pb-5">
         <div className="min-w-0">
-          <h1 className="text-[1.75rem] leading-tight font-semibold text-balance md:text-[2.15rem]">{title}</h1>
-          {sub && <p className="mt-1.5 max-w-2xl text-[15px] text-muted-foreground">{sub}</p>}
+          <h1 className="text-4xl leading-none font-bold text-balance md:text-5xl">{title}</h1>
+          {sub && <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-muted-foreground">{sub}</p>}
         </div>
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
       </header>
@@ -38,11 +38,11 @@ export function Page({ title, sub, actions, children }: { title: React.ReactNode
 
 export function Panel({ title, sub, actions, children, className, flush }: { title?: React.ReactNode; sub?: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode; className?: string; flush?: boolean }) {
   return (
-    <section className={cn("min-w-0 rounded-2xl bg-card ring-1 ring-border/70", className)}>
+    <section className={cn("sheet min-w-0", className)}>
       {(title || actions) && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-5 py-3.5">
           <div className="min-w-0">
-            {title && <h2 className="text-sm font-semibold">{title}</h2>}
+            {title && <h2 className="font-display text-xl leading-tight font-semibold">{title}</h2>}
             {sub && <p className="mt-0.5 text-xs text-muted-foreground">{sub}</p>}
           </div>
           {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
@@ -53,7 +53,8 @@ export function Panel({ title, sub, actions, children, className, flush }: { tit
   );
 }
 
-export function Async({ q, children, rows = 4 }: { q: { isPending: boolean; error: Error | null; data?: Any; refetch: () => void }; children: (d: Any) => React.ReactNode; rows?: number }) {
+export function Async({ q, children, rows = 4, loading }: { q: { isPending: boolean; error: Error | null; data?: Any; refetch: () => void }; children: (d: Any) => React.ReactNode; rows?: number; loading?: React.ReactNode }) {
+  if (q.isPending && loading) return <div role="status" aria-label="Loading">{loading}</div>;
   if (q.isPending)
     return (
       <div className="space-y-3" role="status" aria-label="Loading">
@@ -87,9 +88,9 @@ const TONES = {
   good: "border-emerald-600/25 bg-emerald-600/10 text-emerald-800 dark:text-emerald-300",
   warn: "border-amber-600/30 bg-amber-500/10 text-amber-800 dark:text-amber-300",
   bad: "border-red-600/25 bg-red-600/10 text-red-800 dark:text-red-300",
-  info: "border-sky-600/25 bg-sky-600/10 text-sky-800 dark:text-sky-300",
+  info: "border-slate-500/30 bg-slate-500/10 text-slate-700 dark:text-slate-300",
   mute: "border-border bg-muted text-muted-foreground",
-  sim: "border-violet-600/30 bg-violet-600/10 text-violet-800 dark:text-violet-300",
+  sim: "border-cyan-600/35 bg-cyan-500/10 text-cyan-800 dark:text-cyan-300",
 };
 export type Tone = keyof typeof TONES;
 
@@ -125,6 +126,57 @@ export function Nature({ v }: { v?: string | null }) {
 export const Conf = ({ v }: { v?: string }) => (v ? <Tag tone={v === "high" ? "good" : v === "low" ? "mute" : "info"}>{human(v)} confidence</Tag> : null);
 
 // ---- figures ---------------------------------------------------------------------------------------
+/** The figure rule: every money figure shows how sure it is.
+ *  recorded: solid ink. estimate: a dashed outline. practice: non-photo blue, like a mark that never prints. unknown: a dash. */
+export type FigureKind = "recorded" | "estimate" | "practice" | "unknown";
+const FIGURE_WORD: Record<FigureKind, string> = { recorded: "recorded", estimate: "estimate", practice: "practice figure", unknown: "unknown" };
+
+export function figureKind(nature?: string | null): FigureKind {
+  if (!nature) return "unknown"; // a figure has to say how sure it is before it may look recorded
+  if (nature === "none") return "recorded";
+  if (nature === "simulated") return "practice";
+  if (nature === "missing" || nature === "unknown") return "unknown";
+  if (nature.startsWith("actual") || nature === "observed" || nature === "recorded" || nature === "entered") return "recorded";
+  return "estimate"; // estimated, estimate, planned, mixed, calculated, hypothesis
+}
+
+export function figureClass(kind: FigureKind) {
+  return cn("tabular-nums",
+    kind === "recorded" && "text-[var(--figure-recorded)]",
+    kind === "estimate" && "rounded-[4px] px-[0.25em] text-[var(--figure-estimate)] outline-1 -outline-offset-1 outline-dashed outline-[var(--figure-estimate)]",
+    kind === "practice" && "text-[#33677a] dark:text-[#9cc6d4]",
+    kind === "unknown" && "text-muted-foreground");
+}
+
+export function Figure({ v, cur, kind, nature, fmt, signed, className }: {
+  v: Any; cur?: string; kind?: FigureKind; nature?: string | null; fmt?: (v: Any) => React.ReactNode; signed?: boolean; className?: string;
+}) {
+  const missing = v == null || v === "" || (typeof v !== "object" && !Number.isFinite(Number(v)));
+  const k: FigureKind = missing ? "unknown" : kind ?? figureKind(nature);
+  const n = Number(v);
+  const text = missing ? "—" : fmt ? fmt(v) : cur ? money(v, cur) : String(v);
+  const sign = signed && k === "recorded" && !missing ? (n > 0 ? "text-emerald-700 dark:text-emerald-400" : n < 0 ? "text-red-700 dark:text-red-400" : "") : "";
+  return (
+    <span data-figure={k} title={k === "unknown" ? "Unknown: not recorded yet" : k === "estimate" ? "An estimate, not a recorded amount" : k === "practice" ? "Practice figure: not real money" : undefined}
+      className={cn("inline-block", figureClass(k), sign, className)}>
+      {text}<span className="sr-only"> ({FIGURE_WORD[k]})</span>
+    </span>
+  );
+}
+
+/** The key to the figure rule, shown wherever several kinds of figure meet. */
+export function FigureKey({ className }: { className?: string }) {
+  return (
+    <p className={cn("flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground", className)}>
+      <span className="font-medium text-foreground">How sure a figure is:</span>
+      <span><span className={figureClass("recorded")}>$12.00</span> recorded</span>
+      <span><span className={figureClass("estimate")}>$12.00</span> estimate</span>
+      <span><span className={figureClass("practice")}>$12.00</span> practice</span>
+      <span><span className={figureClass("unknown")}>—</span> unknown</span>
+    </p>
+  );
+}
+
 export function Stat({ label, value, prev, cur, nature, note, invert, href }: { label: string; value: React.ReactNode; cur?: Any; prev?: Any; nature?: string; note?: React.ReactNode; invert?: boolean; href?: string }) {
   const a = Number(cur), b = Number(prev);
   const d = cur != null && prev != null && Number.isFinite(a) && Number.isFinite(b) && b !== 0 ? ((a - b) / Math.abs(b)) * 100 : null;
@@ -135,7 +187,7 @@ export function Stat({ label, value, prev, cur, nature, note, invert, href }: { 
         <span className="text-xs text-muted-foreground">{label}</span>
         <Nature v={nature} />
       </div>
-      <div className="mt-1.5 text-2xl font-semibold tracking-tight">{value}</div>
+      <div className="mt-1.5 text-2xl font-semibold tracking-tight"><span className={cn("inline-block", nature && figureClass(figureKind(nature)))}>{value}</span></div>
       <div className="mt-1 flex min-h-4 items-center gap-1 text-xs text-muted-foreground">
         {d !== null && (
           <span className={cn("inline-flex items-center gap-0.5 font-medium", Math.abs(d) < 0.05 ? "" : good ? "text-[#006300] dark:text-[#0ca30c]" : "text-red-700 dark:text-red-400")}>
@@ -146,7 +198,7 @@ export function Stat({ label, value, prev, cur, nature, note, invert, href }: { 
       </div>
     </>
   );
-  const cls = "block min-w-0 rounded-xl border bg-card p-4";
+  const cls = "sheet block min-w-0 p-4";
   return href ? <Link href={href} className={cn(cls, "transition-colors hover:border-foreground/25")}>{body}</Link> : <div className={cls}>{body}</div>;
 }
 

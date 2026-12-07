@@ -175,8 +175,8 @@ def _etsy(db: Session, ev: dict) -> tuple[str, str]:
 
 def _capital(db: Session, ev: dict) -> tuple[str, str]:
     from .business import recorded_capital
-    return ("passed", "A real capital deposit is recorded.") if recorded_capital(db) else (
-        "owner_action", "Record the real starting capital when you decide to start. The $100 is a plan until then.")
+    return ("passed", "Money you put in is recorded.") if recorded_capital(db) else (
+        "owner_action", "Optional: record money you put into the business so cash is tracked. No starting amount is assumed.")
 
 
 def _dev_lock(db: Session, ev: dict) -> tuple[str, str]:
@@ -259,7 +259,7 @@ ITEMS: list[Item] = [
     Item("accounting", "financial", "Expense and payout accounting against a real Etsy statement", True, _accounting,
          risk="The Etsy ledger type mapping has only been tested with fixtures, not with a real statement.",
          resolution="In the real workspace: My shop data > Statement, upload your first real statement, check the preview and import it."),
-    Item("capital_recorded", "financial", "Real starting capital recorded", True, _capital, resolution="Finance & Risk > Capital & budgets > Record a capital deposit (real workspace)."),
+    Item("capital_recorded", "financial", "Money put in recorded (optional)", False, _capital, resolution="Money > Record money put in (real workspace)."),
     # intelligence
     Item("sources", "intelligence", "Permitted data sources with real observations", False, _sources, resolution="Opportunity Intelligence > Find My Next Business Opportunity in the real workspace."),
     Item("imports", "intelligence", "Research imports with provenance", False, tests=("import", "provenance"), resolution="Run scripts\\verify.ps1."),
@@ -308,7 +308,7 @@ ACTION = {"backup": {"label": "How to back up", "command": "powershell -Executio
           "fees": {"label": "Review fees", "href": "/finance?tab=fees"}, "fx": {"label": "Update the rate", "href": "/finance?tab=fx"},
           "recovery": {"label": "Open activity log", "href": "/activity?tab=jobs"}, "etsy": {"label": "Open integrations", "href": "/settings/integrations"},
           "capital_recorded": {"label": "Finance & Risk", "href": "/finance?tab=capital"}}
-LATER = {"capital_recorded": "Only when you decide to start for real, after every other check.",
+LATER = {"capital_recorded": "Optional, whenever you put money into the business.",
          "etsy": "Only needed for a real shop; the practice workspace works without it."}
 
 
@@ -386,7 +386,6 @@ def get_verification(db: Session) -> dict[str, Any] | None:
 SMALLEST = [
     {"step": "Back up and verify a restore", "detail": "scripts\\backup.ps1, then scripts\\backup.ps1 -VerifyOnly <file>. Costs nothing."},
     {"step": "Confirm the fee rules", "detail": "Finance > Fees: compare each rule with Etsy's fee page; mark the ones you checked."},
-    {"step": "Switch to the real workspace and record your real deposit", "detail": "Money > Capital & budgets > Record a capital deposit, only for money you really set aside."},
     {"step": "Name your shop and add one listing that already exists on Etsy", "detail": "My shop data: the manual path needs no API key and sends nothing to Etsy."},
     {"step": "Enter one week of Shop Manager figures for that listing", "detail": "My shop data > Traffic: Views, Visits, Favorites and Orders for the same dates."},
     {"step": "Import your latest real monthly statement", "detail": "Shop Manager > Finances > Monthly statements > Download CSV, then My shop data > Statement. Check the preview, resolve every row, import."},
