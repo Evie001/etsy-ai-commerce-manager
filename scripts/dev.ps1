@@ -8,18 +8,28 @@ $root = Split-Path $PSScriptRoot -Parent
 $url = 'http://localhost:3000'
 function Say($t) { Write-Host "  $t" }
 
+function Stop-AppProcess([int]$processId) {
+  if (-not (Get-Process -Id $processId -ErrorAction SilentlyContinue)) { return }
+  try {
+    taskkill /PID $processId /T /F 2>$null | Out-Null
+  } catch {
+    # An earlier taskkill can also have stopped this process as a descendant.
+    if (Get-Process -Id $processId -ErrorAction SilentlyContinue) { throw }
+  }
+}
+
 # Already running? Show it, unless it is older than the code on disk (then it is restarted, so you never test old code).
 function Stop-OldApp {
   # Only this application's own processes: the API (uvicorn app.main:app) and the web app (next start/dev) of this folder.
   Get-CimInstance Win32_Process | Where-Object {
     ($_.CommandLine -like '*uvicorn*app.main:app*--port 8000*') -or ($_.CommandLine -like "*$root*next*" -and $_.CommandLine -match ' (start|dev) ')
-  } | ForEach-Object { taskkill /PID $_.ProcessId /T /F 2>$null | Out-Null }
+  } | ForEach-Object { Stop-AppProcess $_.ProcessId }
   Start-Sleep 2
   # Whatever still listens on the app's ports, if it is this app (checked by command line), is stopped too.
   foreach ($port in 3000, 8000) {
     foreach ($c in @(Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue)) {
       $p = Get-CimInstance Win32_Process -Filter "ProcessId=$($c.OwningProcess)"
-      if ($p.CommandLine -like '*uvicorn*app.main:app*' -or $p.CommandLine -like '*next*') { taskkill /PID $p.ProcessId /T /F 2>$null | Out-Null }
+      if ($p.CommandLine -like '*uvicorn*app.main:app*' -or $p.CommandLine -like '*next*') { Stop-AppProcess $p.ProcessId }
     }
   }
   Start-Sleep 1
@@ -104,5 +114,5 @@ try {
 } finally {
   Pop-Location
   if ($opener) { Remove-Job $opener -Force }
-  if (-not $api.HasExited) { taskkill /PID $api.Id /T /F | Out-Null }
+  if (-not $api.HasExited) { Stop-AppProcess $api.Id }
 }
